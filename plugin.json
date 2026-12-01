@@ -1,0 +1,19 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "paper-pilot",
+  "displayName": "Paper Pilot（论文副驾驶）",
+  "version": "0.1.0",
+  "description": "面向全英科研文献精读的 Antigravity 原生 MCP App 插件（论文副驾驶）：右侧栏直接浏览 Zotero 书库与本地 PDF，支持多引擎划词翻译（免 Key 极速双节点快译 / DeepSeek / Gemini / Ollama）、KaTeX 公式排版渲染、划词提问与公式框选识图联动左侧 Agent，以及一键生成核心摘要并导出至 Obsidian。",
+  "author": {
+    "name": "mahirunox",
+    "url": "https://github.com/mahirunox"
+  },
+  "homepage": "https://github.com/mahirunox/paper-pilot",
+  "repository": "https://github.com/mahirunox/paper-pilot",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Paper Pilot，从我的 Zotero 书库挑一篇论文开始精读",
+    "用 Paper Pilot 打开当前工作区里最新的 PDF 论文",
+    "把刚才在 Paper Pilot 里读的论文整理成 Obsidian 阅读笔记（开头附核心摘要，归档中英对照批注与有意义的划词问答）"
+  ]
+}

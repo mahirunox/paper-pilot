@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "reader": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/dist/server.mjs"
+      ],
+      "env": {
+        "PAPER_PILOT_DATA_DIR": "${PLUGIN_DATA}"
+      }
+    }
+  }
+}

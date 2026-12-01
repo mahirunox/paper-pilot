@@ -1,0 +1,47 @@
+{
+  "name": "paper-pilot",
+  "version": "0.1.0",
+  "description": "Interactive scholarly PDF reader MCP App for Codex Desktop App & Antigravity: Zotero/local PDF browsing, fast multi-engine translation with KaTeX math rendering, select-to-ask & formula snipping, and Obsidian note synthesis.",
+  "author": {
+    "name": "mahirunox",
+    "url": "https://github.com/mahirunox"
+  },
+  "homepage": "https://github.com/mahirunox/paper-pilot",
+  "repository": "https://github.com/mahirunox/paper-pilot",
+  "license": "MIT",
+  "keywords": [
+    "pdf",
+    "paper",
+    "zotero",
+    "obsidian",
+    "research",
+    "academic",
+    "translation",
+    "katex",
+    "mcp-app"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Paper Pilot（论文副驾驶）",
+    "shortDescription": "Side-by-side scholarly PDF reader with Zotero, KaTeX translate, and Obsidian notes",
+    "longDescription": "Read English academic PDFs from your Zotero library or local folders directly beside your Codex conversation. Supports select-to-translate with KaTeX math rendering (free quick translate, DeepSeek, Gemini, Ollama), zero-copy select-to-ask, formula/figure region snipping, persistent bilingual highlights, and one-click Obsidian reading note synthesis.",
+    "developerName": "mahirunox",
+    "category": "Education & Research",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/mahirunox/paper-pilot",
+    "logo": "./assets/logo.svg",
+    "composerIcon": "./assets/logo.svg",
+    "defaultPrompt": [
+      "打开 Paper Pilot，从我的 Zotero 书库挑一篇论文开始精读",
+      "用 Paper Pilot 打开当前工作区里最新的 PDF 论文",
+      "把刚才在 Paper Pilot 里读的论文整理成 Obsidian 阅读笔记"
+    ],
+    "brandColor": "#2E5BFF",
+    "screenshots": []
+  }
+}
