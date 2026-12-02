@@ -142,7 +142,13 @@ function installAntigravity(targetDirOverride) {
 }
 
 function installCodex(codexHome, customDataDir) {
-  const pluginDir = path.join(codexHome, 'plugins', PLUGIN_NAME);
+  codexHome = path.resolve(codexHome);
+  const codexCli = findCodexCli();
+  const cliOptions = { env: { ...process.env, CODEX_HOME: codexHome }, stdio: 'inherit' };
+  const supportsMarketplace = codexCli &&
+    spawnSync(codexCli, ['plugin', 'marketplace', 'add', '--help'], { ...cliOptions, stdio: 'ignore' }).status === 0;
+  const marketplaceDir = path.join(codexHome, 'local-marketplaces', 'paperpilot-local');
+  const pluginDir = path.join(supportsMarketplace ? marketplaceDir : codexHome, 'plugins', PLUGIN_NAME);
   const skillDir = path.join(codexHome, 'skills', PLUGIN_NAME);
 
   fs.mkdirSync(path.join(pluginDir, '.codex-plugin'), { recursive: true });
@@ -153,7 +159,6 @@ function installCodex(codexHome, customDataDir) {
     path.join(ROOT, '.codex-plugin', 'plugin.json'),
     path.join(pluginDir, '.codex-plugin', 'plugin.json'),
   );
-  fs.copyFileSync(path.join(ROOT, '.mcp.json'), path.join(pluginDir, '.mcp.json'));
   fs.copyFileSync(path.join(ROOT, 'README.md'), path.join(pluginDir, 'README.md'));
   fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(pluginDir, 'LICENSE'));
   fs.copyFileSync(path.join(ROOT, 'assets', 'logo.svg'), path.join(pluginDir, 'assets', 'logo.svg'));
@@ -165,21 +170,33 @@ function installCodex(codexHome, customDataDir) {
   // Share existing Antigravity reading data & DeepSeek/Obsidian settings when present
   const agyDataDir = path.join(os.homedir(), '.gemini', 'antigravity', 'plugin_data', PLUGIN_NAME);
   const defaultCodexDataDir = path.join(codexHome, 'plugin-data', PLUGIN_NAME);
-  const dataDir = customDataDir || (fs.existsSync(agyDataDir) ? agyDataDir : defaultCodexDataDir);
+  const dataDir = path.resolve(customDataDir || (fs.existsSync(agyDataDir) ? agyDataDir : defaultCodexDataDir));
   fs.mkdirSync(dataDir, { recursive: true });
 
   const serverPath = path.join(pluginDir, 'dist', 'server.mjs');
-  const codexCli = findCodexCli();
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.mcp.json'), 'utf8'));
+  Object.assign(manifest.mcpServers[PLUGIN_NAME], {
+    command: process.execPath,
+    args: [serverPath],
+    cwd: pluginDir,
+    env: { PAPER_PILOT_DATA_DIR: dataDir },
+  });
+  fs.writeFileSync(path.join(pluginDir, '.mcp.json'), JSON.stringify(manifest, null, 2));
+
+  if (supportsMarketplace) {
+    const indexDir = path.join(marketplaceDir, '.agents', 'plugins');
+    fs.mkdirSync(indexDir, { recursive: true });
+    fs.copyFileSync(path.join(ROOT, 'scripts', 'codex-marketplace.json'), path.join(indexDir, 'marketplace.json'));
+    execFileSync(codexCli, ['plugin', 'marketplace', 'add', marketplaceDir], cliOptions);
+    execFileSync(codexCli, ['plugin', 'add', 'paper-pilot@paperpilot-local'], cliOptions);
+  } else {
+    console.warn('[Codex] Install a CLI with plugin marketplace support to enable the sidebar entry.');
+  }
   if (codexCli) {
-    try {
-      execFileSync(codexCli, ['mcp', 'remove', PLUGIN_NAME], { stdio: 'ignore' });
-    } catch {
-      // Not previously registered
-    }
     execFileSync(
       codexCli,
       ['mcp', 'add', PLUGIN_NAME, '--env', `PAPER_PILOT_DATA_DIR=${dataDir}`, '--', process.execPath, serverPath],
-      { stdio: 'inherit' },
+      cliOptions,
     );
     console.log(`[Codex] Registered MCP server '${PLUGIN_NAME}' via Codex CLI (${codexCli})`);
   } else {

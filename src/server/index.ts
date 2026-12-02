@@ -154,8 +154,8 @@ registerAppTool(
       },
       'openai/ui': {
         entrypoints: [
-          { type: 'thread', title: 'Paper Pilot' },
-          { type: 'global', title: 'Paper Pilot' },
+          { type: 'thread' },
+          { type: 'global' },
         ],
       },
     },
@@ -243,7 +243,7 @@ registerAppTool(
       },
       'openai/ui': {
         entrypoints: [
-          { type: 'file', title: 'Paper Pilot', extensions: ['.pdf'] },
+          { type: 'file', extensions: ['.pdf'] },
         ],
       },
     },

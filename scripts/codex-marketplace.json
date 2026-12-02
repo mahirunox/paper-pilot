@@ -1,0 +1,20 @@
+{
+  "name": "paperpilot-local",
+  "interface": {
+    "displayName": "本机 Paper Pilot"
+  },
+  "plugins": [
+    {
+      "name": "paper-pilot",
+      "source": {
+        "source": "local",
+        "path": "./plugins/paper-pilot"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

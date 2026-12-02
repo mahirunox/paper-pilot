@@ -41,6 +41,13 @@ if (removeAgy) {
 
 if (removeCodex) {
   const cli = findCodexCli();
+  const marketplaceDir = path.join(codexHome, 'local-marketplaces', 'paperpilot-local');
+  if (fs.existsSync(marketplaceDir)) {
+    if (!cli) throw new Error('Codex CLI is required to unregister the Paper Pilot plugin.');
+    execFileSync(cli, ['plugin', 'remove', 'paper-pilot@paperpilot-local'], { stdio: 'inherit' });
+    execFileSync(cli, ['plugin', 'marketplace', 'remove', 'paperpilot-local'], { stdio: 'inherit' });
+    fs.rmSync(marketplaceDir, { recursive: true, force: true });
+  }
   if (cli) {
     try {
       execFileSync(cli, ['mcp', 'remove', PLUGIN_NAME], { stdio: 'inherit' });

@@ -137,20 +137,22 @@ test('Paper Pilot bundled MCP server end-to-end lifecycle', async () => {
     assert.equal(openTool._meta?.ui?.resourceUri, 'ui://paper-pilot/app.html');
     const eps = openTool._meta?.['com.google.antigravity/ui']?.entrypoints || [];
     assert.deepEqual(
-      eps.map((e) => e.type).sort(),
-      ['aux_pane', 'global'],
+      eps,
+      [{ type: 'aux_pane', title: 'Paper Pilot' }, { type: 'global', title: 'Paper Pilot' }],
     );
-    const oaiEps = openTool._meta?.['openai/ui']?.entrypoints || [];
-    assert.deepEqual(
-      oaiEps.map((e) => e.type).sort(),
-      ['global', 'thread'],
-    );
+    // Codex rejects extra fields (including title) in its strict entrypoint schema.
+    assert.deepEqual(openTool._meta?.['openai/ui']?.entrypoints, [
+      { type: 'thread' },
+      { type: 'global' },
+    ]);
 
     const fileTool = toolMap.get('view_pdf_file');
-    assert.equal(fileTool._meta?.['com.google.antigravity/ui']?.entrypoints?.[0]?.type, 'file');
-    assert.deepEqual(fileTool._meta?.['com.google.antigravity/ui']?.entrypoints?.[0]?.extensions, ['.pdf']);
-    assert.equal(fileTool._meta?.['openai/ui']?.entrypoints?.[0]?.type, 'file');
-    assert.deepEqual(fileTool._meta?.['openai/ui']?.entrypoints?.[0]?.extensions, ['.pdf']);
+    assert.deepEqual(fileTool._meta?.['com.google.antigravity/ui']?.entrypoints, [
+      { type: 'file', title: 'Paper Pilot', extensions: ['.pdf'] },
+    ]);
+    assert.deepEqual(fileTool._meta?.['openai/ui']?.entrypoints, [
+      { type: 'file', extensions: ['.pdf'] },
+    ]);
 
     // 3. Verify UI HTML resource MIME & content
     const resRead = await client.request('resources/read', { uri: 'ui://paper-pilot/app.html' });

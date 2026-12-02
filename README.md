@@ -60,7 +60,7 @@ bash install.sh --all --rebuild     # 同时安装到 Antigravity + Codex（自�
 
 安装后：
 - **Antigravity**：插件安装至 `~/.gemini/config/plugins/paper-pilot/`，热加载生效。从右侧辅助栏 **`+` → Paper Pilot**、左侧 **Plugins → Paper Pilot** 或直接点击工作区 `.pdf` 打开。
-- **Codex Desktop App**：插件安装至 `~/.codex/plugins/paper-pilot/`，Skill 写入 `~/.codex/skills/paper-pilot/`，并通过 `codex mcp add`（或 `~/.codex/config.toml`）注册全局 MCP Server `paper-pilot`；若本机已有 Antigravity 数据目录，自动共享同一份批注、问答与翻译设置。
+- **Codex Desktop App**：使用支持 `codex plugin marketplace` 的 CLI 安装后，在当前对话的侧栏插件菜单选择 **Paper Pilot**。安装器会登记本地市场 `paperpilot-local`，启用插件，并为聊天注册同一阅读器。可用 `codex plugin list --marketplace paperpilot-local --json` 检查安装状态。较旧 CLI 仅注册聊天 MCP 和技能。已有 Antigravity 阅读数据时，两端默认继续使用同一数据目录。
 
 ### 卸载
 
