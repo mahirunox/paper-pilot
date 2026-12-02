@@ -19,6 +19,7 @@ interface NotesDrawerProps {
   onToggleQaMeaningful: (qa: QaItem) => Promise<void>;
   onDeleteQa: (id: string) => Promise<void>;
   onRefreshRecord: () => Promise<void>;
+  onOpenQaTab: () => void;
   onSynthesizeObsidian: () => Promise<void>;
   onExportRawObsidian: () => Promise<void>;
   onOpenObsidianFile: (filePath: string) => void;
@@ -44,6 +45,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
   onToggleQaMeaningful,
   onDeleteQa,
   onRefreshRecord,
+  onOpenQaTab,
   onSynthesizeObsidian,
   onExportRawObsidian,
   onOpenObsidianFile,
@@ -101,7 +103,11 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             </button>
             <button
               className={`pl-tab ${subtab === 'qa' ? 'pl-tab-active' : ''}`}
-              onClick={() => setSubtab('qa')}
+              onClick={() => {
+                if (subtab === 'qa') return;
+                setSubtab('qa');
+                onOpenQaTab();
+              }}
             >
               划词问答 ({record.qa.length})
             </button>

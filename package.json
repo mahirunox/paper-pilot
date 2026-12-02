@@ -1,9 +1,9 @@
 {
   "name": "paper-pilot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
-  "description": "Interactive PDF reader MCP App plugin for Antigravity with Zotero & local PDF browsing, select-to-translate, select-to-ask Agent, formula snipping, and Obsidian note synthesis.",
+  "description": "Interactive PDF reader MCP App plugin for Antigravity and Codex Desktop App with Zotero and local PDF browsing, select-to-translate, select-to-ask, formula snipping, and Obsidian note synthesis.",
   "scripts": {
     "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/server.mjs --external:node:sqlite --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
     "build:ui": "vite build",

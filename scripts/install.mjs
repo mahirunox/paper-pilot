@@ -9,6 +9,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const PLUGIN_NAME = 'paper-pilot';
+const MARKETPLACE_NAME = 'paperpilot-local';
+const PLUGIN_ID = `${PLUGIN_NAME}@${MARKETPLACE_NAME}`;
 
 function parseArgs(argv) {
   const opts = {
@@ -141,14 +143,62 @@ function installAntigravity(targetDirOverride) {
   console.log(`[Antigravity] Installed '${PLUGIN_NAME}' to: ${targetDir}`);
 }
 
+function registerCodexMarketplace(cli, cliOptions, marketplaceDir, pluginManifest) {
+  const installedState = (args) => JSON.parse(
+    execFileSync(cli, [...args, '--json'], { ...cliOptions, stdio: 'pipe', encoding: 'utf8' }),
+  );
+  const sameLocalSource = (source) =>
+    typeof source === 'string' && fs.existsSync(source) && fs.realpathSync(source) === fs.realpathSync(marketplaceDir);
+
+  let existingMarketplace = null;
+  try {
+    existingMarketplace = installedState(['plugin', 'marketplace', 'list']).marketplaces.find(
+      (entry) => entry.name === MARKETPLACE_NAME,
+    ) || null;
+  } catch {
+    existingMarketplace = null;
+  }
+
+  // If the marketplace is registered from a different path (e.g. migrating from an earlier manual layout),
+  // remove the stale registration first so the new source can be registered cleanly.
+  if (existingMarketplace && !sameLocalSource(existingMarketplace.root)) {
+    try {
+      execFileSync(cli, ['plugin', 'remove', PLUGIN_ID], { ...cliOptions, stdio: 'ignore' });
+    } catch {
+      // Ignore if the plugin was already removed.
+    }
+    execFileSync(cli, ['plugin', 'marketplace', 'remove', MARKETPLACE_NAME], cliOptions);
+    existingMarketplace = null;
+  }
+
+  if (!existingMarketplace) {
+    execFileSync(cli, ['plugin', 'marketplace', 'add', marketplaceDir], cliOptions);
+  }
+
+  // Refresh the cached plugin bundle so version upgrades and --rebuild updates always take effect.
+  try {
+    execFileSync(cli, ['plugin', 'remove', PLUGIN_ID], { ...cliOptions, stdio: 'ignore' });
+  } catch {
+    // First install has no prior plugin registration.
+  }
+  execFileSync(cli, ['plugin', 'add', PLUGIN_ID], cliOptions);
+
+  const { installed } = installedState(['plugin', 'list', '--marketplace', MARKETPLACE_NAME]);
+  const active = installed.find((entry) => entry.pluginId === PLUGIN_ID);
+  if (!active || !active.enabled || active.version !== pluginManifest.version) {
+    throw new Error(`Expected ${PLUGIN_ID} v${pluginManifest.version} to be enabled after installation.`);
+  }
+}
+
 function installCodex(codexHome, customDataDir) {
   codexHome = path.resolve(codexHome);
   const codexCli = findCodexCli();
   const cliOptions = { env: { ...process.env, CODEX_HOME: codexHome }, stdio: 'inherit' };
   const supportsMarketplace = codexCli &&
     spawnSync(codexCli, ['plugin', 'marketplace', 'add', '--help'], { ...cliOptions, stdio: 'ignore' }).status === 0;
-  const marketplaceDir = path.join(codexHome, 'local-marketplaces', 'paperpilot-local');
+  const marketplaceDir = path.join(codexHome, 'local-marketplaces', MARKETPLACE_NAME);
   const pluginDir = path.join(supportsMarketplace ? marketplaceDir : codexHome, 'plugins', PLUGIN_NAME);
+  const legacyPluginDir = path.join(codexHome, 'plugins', PLUGIN_NAME);
   const skillDir = path.join(codexHome, 'skills', PLUGIN_NAME);
 
   fs.mkdirSync(path.join(pluginDir, '.codex-plugin'), { recursive: true });
@@ -187,12 +237,17 @@ function installCodex(codexHome, customDataDir) {
     const indexDir = path.join(marketplaceDir, '.agents', 'plugins');
     fs.mkdirSync(indexDir, { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'scripts', 'codex-marketplace.json'), path.join(indexDir, 'marketplace.json'));
-    execFileSync(codexCli, ['plugin', 'marketplace', 'add', marketplaceDir], cliOptions);
-    execFileSync(codexCli, ['plugin', 'add', 'paper-pilot@paperpilot-local'], cliOptions);
+    const pluginManifest = JSON.parse(fs.readFileSync(path.join(pluginDir, '.codex-plugin', 'plugin.json'), 'utf8'));
+    registerCodexMarketplace(codexCli, cliOptions, marketplaceDir, pluginManifest);
   } else {
     console.warn('[Codex] Install a CLI with plugin marketplace support to enable the sidebar entry.');
   }
   if (codexCli) {
+    try {
+      execFileSync(codexCli, ['mcp', 'remove', PLUGIN_NAME], { ...cliOptions, stdio: 'ignore' });
+    } catch {
+      // The first install has no global MCP registration to remove.
+    }
     execFileSync(
       codexCli,
       ['mcp', 'add', PLUGIN_NAME, '--env', `PAPER_PILOT_DATA_DIR=${dataDir}`, '--', process.execPath, serverPath],
@@ -202,6 +257,9 @@ function installCodex(codexHome, customDataDir) {
   } else {
     const cfgPath = upsertCodexConfigToml(codexHome, serverPath, dataDir);
     console.log(`[Codex] Registered MCP server '${PLUGIN_NAME}' in ${cfgPath}`);
+  }
+  if (supportsMarketplace && legacyPluginDir !== pluginDir) {
+    fs.rmSync(legacyPluginDir, { recursive: true, force: true });
   }
   console.log(`[Codex] Installed plugin bundle to: ${pluginDir}`);
   console.log(`[Codex] Installed skill to: ${skillDir}`);

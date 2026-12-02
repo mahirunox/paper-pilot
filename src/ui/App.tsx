@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   App as McpApp,
   applyDocumentTheme,
@@ -40,6 +40,9 @@ import type {
 } from './types.js';
 
 const CHUNK_BYTES = 512 * 1024;
+const FOCUS_REFRESH_INTERVAL = 2_000;
+const QA_POLL_INTERVAL = 2_500;
+const QA_POLL_LIMIT = 90_000;
 
 const SNIP_QUICK_QUESTIONS = [
   '精准翻译此段（完整保留数学公式与符号，输出中文 + LaTeX）',
@@ -84,6 +87,12 @@ export const AppRoot: React.FC = () => {
   const hydratedRef = useRef(false);
   const pageSaveTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const refreshInFlight = useRef<Promise<void> | null>(null);
+  const qaPolling = useRef<{
+    docId: string;
+    watch: (qaId: string) => void;
+    prune: (items: QaItem[]) => void;
+  } | null>(null);
 
   const [connected, setConnected] = useState(false);
   const [hostLabel, setHostLabel] = useState('Agent');
@@ -97,6 +106,8 @@ export const AppRoot: React.FC = () => {
   const [initialZotero, setInitialZotero] = useState<InitialZoteroPayload | null>(null);
 
   const [record, setRecord] = useState<PaperRecord | null>(null);
+  const docId = record?.meta.docId;
+  const currentRecord = useRef(record);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [loadingProgress, setLoadingProgress] = useState<number | null>(null);
   const [numPages, setNumPages] = useState(0);
@@ -145,6 +156,111 @@ export const AppRoot: React.FC = () => {
     },
     [],
   );
+
+  const handleRefreshRecord = useCallback(async (silent = false) => {
+    const snapshot = currentRecord.current;
+    const activePaper = qaPolling.current;
+    if (!docId || !activePaper || snapshot?.meta.docId !== docId) return;
+    const request = refreshInFlight.current ?? callServer<{ record: PaperRecord }>(
+      'app_refresh_paper', { docId },
+    ).then(({ record: latest }) => {
+      if (qaPolling.current === activePaper && latest) {
+        // A local edit or a paper change may have landed while the refresh was in flight.
+        setRecord((prev) => prev === snapshot ? latest : prev);
+      }
+    });
+    refreshInFlight.current = request;
+    try {
+      await request;
+      if (!silent && qaPolling.current === activePaper) showToast('已同步最新笔记与问答');
+    } catch (err) {
+      if (!silent && qaPolling.current === activePaper) {
+        showToast(`刷新失败：${err instanceof Error ? err.message : String(err)}`);
+      }
+    } finally {
+      if (refreshInFlight.current === request) refreshInFlight.current = null;
+    }
+  }, [callServer, docId, showToast]);
+
+  useLayoutEffect(() => {
+    currentRecord.current = record;
+    if (record && qaPolling.current?.docId === record.meta.docId) {
+      qaPolling.current.prune(record.qa);
+    }
+  }, [record]);
+
+  useLayoutEffect(() => {
+    if (!docId) return;
+    const deadlines = new Map<string, number>();
+    let timer: number | undefined;
+    let polling = false;
+    let active = true;
+
+    const prune = (items: QaItem[]) => {
+      const now = Date.now();
+      for (const [qaId, deadline] of deadlines) {
+        if (deadline <= now || items.some((item) => item.id === qaId && item.answer?.trim())) {
+          deadlines.delete(qaId);
+        }
+      }
+      if (deadlines.size === 0 && timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const schedule = () => {
+      if (!active || polling || timer !== undefined || deadlines.size === 0) return;
+      timer = window.setTimeout(async () => {
+        timer = undefined;
+        prune(currentRecord.current?.qa ?? []);
+        if (deadlines.size === 0) return;
+        polling = true;
+        await handleRefreshRecord(true);
+        polling = false;
+        schedule();
+      }, QA_POLL_INTERVAL);
+    };
+    qaPolling.current = {
+      docId,
+      watch: (qaId) => {
+        deadlines.set(qaId, Date.now() + QA_POLL_LIMIT);
+        prune(currentRecord.current?.qa ?? []);
+        schedule();
+      },
+      prune,
+    };
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+      qaPolling.current = null;
+      refreshInFlight.current = null;
+    };
+  }, [docId, handleRefreshRecord]);
+
+  const watchQaAnswer = useCallback((sentDocId: string, qaId: string) => {
+    if (qaId && qaPolling.current?.docId === sentDocId) qaPolling.current.watch(qaId);
+  }, []);
+
+  useEffect(() => {
+    if (connected && showNotes) void handleRefreshRecord(true);
+  }, [connected, showNotes, handleRefreshRecord]);
+
+  useEffect(() => {
+    if (!connected || !docId) return;
+    let lastFocusRefresh = 0;
+    const refreshOnFocus = () => {
+      const now = Date.now();
+      if (document.visibilityState !== 'visible' || now - lastFocusRefresh < FOCUS_REFRESH_INTERVAL) return;
+      lastFocusRefresh = now;
+      void handleRefreshRecord(true);
+    };
+    window.addEventListener('focus', refreshOnFocus);
+    document.addEventListener('visibilitychange', refreshOnFocus);
+    return () => {
+      window.removeEventListener('focus', refreshOnFocus);
+      document.removeEventListener('visibilitychange', refreshOnFocus);
+    };
+  }, [connected, docId, handleRefreshRecord]);
 
   const loadPdfByDocId = useCallback(
     async (docId: string) => {
@@ -283,7 +399,7 @@ export const AppRoot: React.FC = () => {
 
   // Connect to Antigravity MCP App host (register handlers BEFORE connect!)
   useEffect(() => {
-    const app = new McpApp({ name: 'Paper Pilot', version: '0.1.0' }, {});
+    const app = new McpApp({ name: 'Paper Pilot', version: '0.1.1' }, {});
     appRef.current = app;
 
     app.onhostcontextchanged = (ctx) => {
@@ -612,7 +728,9 @@ export const AppRoot: React.FC = () => {
       });
       const qaId = logged.item?.id || '';
       if (logged.item) {
-        setRecord((prev) => (prev ? { ...prev, qa: [...prev.qa, logged.item] } : prev));
+        setRecord((prev) => prev?.meta.docId === record.meta.docId && !prev.qa.some((qa) => qa.id === qaId)
+          ? { ...prev, qa: [...prev.qa, logged.item] }
+          : prev);
       }
 
       const lines = [
@@ -629,11 +747,16 @@ export const AppRoot: React.FC = () => {
         `请在回答清晰后，调用 \`record_qa_answer\`（docId=\`${record.meta.docId}\`, qaId=\`${qaId}\`）将精炼解答同步回 Paper Pilot 笔记面板。`,
       ].filter(Boolean);
 
-      await app.sendMessage({ role: 'user', content: [{ type: 'text', text: lines.join('\n') }] });
+      const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text: lines.join('\n') }] });
+      if (sent.isError) {
+        showToast('当前宿主未能发送此提问');
+        return;
+      }
+      watchQaAnswer(record.meta.docId, qaId);
       window.getSelection()?.removeAllRanges();
       showToast('已携带原文语境发给左侧 Agent');
     },
-    [callServer, record, showToast],
+    [callServer, record, showToast, watchQaAnswer],
   );
 
   const handleAttachContext = useCallback(
@@ -686,7 +809,9 @@ export const AppRoot: React.FC = () => {
         });
         const qaId = logged.item?.id || '';
         if (logged.item) {
-          setRecord((prev) => (prev ? { ...prev, qa: [...prev.qa, logged.item] } : prev));
+          setRecord((prev) => prev?.meta.docId === record.meta.docId && !prev.qa.some((qa) => qa.id === qaId)
+            ? { ...prev, qa: [...prev.qa, logged.item] }
+            : prev);
         }
         const msg = [
           `[Paper Pilot · 公式/图表框选提问]`,
@@ -696,7 +821,9 @@ export const AppRoot: React.FC = () => {
           '',
           `请在解读完成后，调用 \`record_qa_answer\`（docId=\`${record.meta.docId}\`, qaId=\`${qaId}\`）将精炼结论同步回 Paper Pilot 笔记面板。`,
         ].join('\n');
-        await app.sendMessage({ role: 'user', content: [{ type: 'text', text: msg }] });
+        const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text: msg }] });
+        if (sent.isError) throw new Error('当前宿主未能发送此提问');
+        watchQaAnswer(record.meta.docId, qaId);
         setPendingSnip(null);
         showToast('公式截图已发送给左侧 Agent');
       } catch (err) {
@@ -704,7 +831,7 @@ export const AppRoot: React.FC = () => {
         showToast(`发送失败：${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    [callServer, pendingSnip, record, showToast],
+    [callServer, pendingSnip, record, showToast, watchQaAnswer],
   );
 
   const handleUpdateAnnotation = useCallback(
@@ -783,17 +910,6 @@ export const AppRoot: React.FC = () => {
     [callServer, record],
   );
 
-  const handleRefreshRecord = useCallback(async () => {
-    if (!record) return;
-    const res = await callServer<{ record: PaperRecord }>('app_refresh_paper', {
-      docId: record.meta.docId,
-    });
-    if (res.record) {
-      setRecord(res.record);
-      showToast('已同步最新笔记与问答');
-    }
-  }, [callServer, record, showToast]);
-
   const handleSynthesizeObsidian = useCallback(async () => {
     const app = appRef.current;
     if (!app || !record) return;
@@ -820,7 +936,10 @@ export const AppRoot: React.FC = () => {
       const res = await callServer<{ outputPath: string }>('app_export_obsidian_raw', {
         docId: record.meta.docId,
       });
-      await handleRefreshRecord();
+      await handleRefreshRecord(true);
+      setRecord((prev) => prev?.meta.docId === record.meta.docId
+        ? { ...prev, lastObsidianPath: res.outputPath }
+        : prev);
       showToast(`已写入 Obsidian：${baseName(res.outputPath)}`);
     } catch (err) {
       showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`);
@@ -1066,7 +1185,8 @@ export const AppRoot: React.FC = () => {
                 onTranslateAnnotation={handleTranslateAnnotation}
                 onToggleQaMeaningful={handleToggleQaMeaningful}
                 onDeleteQa={handleDeleteQa}
-                onRefreshRecord={handleRefreshRecord}
+                onRefreshRecord={() => handleRefreshRecord()}
+                onOpenQaTab={() => void handleRefreshRecord(true)}
                 onSynthesizeObsidian={handleSynthesizeObsidian}
                 onExportRawObsidian={handleExportRawObsidian}
                 onOpenObsidianFile={handleOpenObsidianFile}

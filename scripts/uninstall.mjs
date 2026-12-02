@@ -6,21 +6,27 @@ import path from 'node:path';
 
 const PLUGIN_NAME = 'paper-pilot';
 const argv = process.argv.slice(2);
-const removeAgy = argv.includes('--agy') || argv.includes('--all') || (!argv.includes('--codex'));
-const removeCodex = argv.includes('--codex') || argv.includes('--all');
+const codexHomeIndex = argv.indexOf('--codex-home');
+const removeCodex = argv.includes('--codex') || argv.includes('--all') || codexHomeIndex >= 0;
+const removeAgy = argv.includes('--agy') || argv.includes('--all') || !removeCodex;
 const purgeData = argv.includes('--purge-data');
-const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 
 if (argv.includes('-h') || argv.includes('--help')) {
-  console.log(`Usage: node scripts/uninstall.mjs [--agy | --codex | --all] [--purge-data]`);
+  console.log(`Usage: node scripts/uninstall.mjs [--agy | --codex | --all] [--codex-home <dir>] [--purge-data]`);
   process.exit(0);
 }
+const customCodexHome = codexHomeIndex >= 0 ? argv[codexHomeIndex + 1] : undefined;
+if (codexHomeIndex >= 0 && (!customCodexHome || customCodexHome.startsWith('--'))) {
+  throw new Error('--codex-home requires a directory.');
+}
+const codexHome = path.resolve(customCodexHome || process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
 
 function findCodexCli() {
   const candidates = [];
   if (process.env.CODEX_CLI_PATH) candidates.push(process.env.CODEX_CLI_PATH);
   if (process.platform === 'darwin') {
     candidates.push('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex');
+    candidates.push('/Applications/Codex.app/Contents/Resources/codex');
   }
   for (const c of candidates) {
     if (c && fs.existsSync(c)) return c;
@@ -41,25 +47,33 @@ if (removeAgy) {
 
 if (removeCodex) {
   const cli = findCodexCli();
+  const cliOptions = { env: { ...process.env, CODEX_HOME: codexHome }, stdio: 'inherit' };
   const marketplaceDir = path.join(codexHome, 'local-marketplaces', 'paperpilot-local');
-  if (fs.existsSync(marketplaceDir)) {
+  const cfgPath = path.join(codexHome, 'config.toml');
+  const config = fs.existsSync(cfgPath) ? fs.readFileSync(cfgPath, 'utf8') : '';
+  if (fs.existsSync(marketplaceDir) || /^\[(?:marketplaces\.(?:"paperpilot-local"|paperpilot-local)|plugins\."paper-pilot@paperpilot-local")\]/m.test(config)) {
     if (!cli) throw new Error('Codex CLI is required to unregister the Paper Pilot plugin.');
-    execFileSync(cli, ['plugin', 'remove', 'paper-pilot@paperpilot-local'], { stdio: 'inherit' });
-    execFileSync(cli, ['plugin', 'marketplace', 'remove', 'paperpilot-local'], { stdio: 'inherit' });
+    try {
+      execFileSync(cli, ['plugin', 'remove', 'paper-pilot@paperpilot-local'], cliOptions);
+    } catch {
+      // Continue cleanup if the host has already removed the plugin.
+    }
+    try {
+      execFileSync(cli, ['plugin', 'marketplace', 'remove', 'paperpilot-local'], cliOptions);
+    } catch {
+      // Continue cleanup if the marketplace is already absent.
+    }
     fs.rmSync(marketplaceDir, { recursive: true, force: true });
   }
   if (cli) {
     try {
-      execFileSync(cli, ['mcp', 'remove', PLUGIN_NAME], { stdio: 'inherit' });
+      execFileSync(cli, ['mcp', 'remove', PLUGIN_NAME], cliOptions);
     } catch {
       // ignore if absent
     }
   } else {
-    const cfgPath = path.join(codexHome, 'config.toml');
     if (fs.existsSync(cfgPath)) {
-      const next = fs
-        .readFileSync(cfgPath, 'utf8')
-        .replace(/\n?\[mcp_servers\.(?:"paper-pilot"|paper-pilot)(?:\.env)?\][\s\S]*?(?=\n\[|$)/g, '');
+      const next = config.replace(/\n?\[mcp_servers\.(?:"paper-pilot"|paper-pilot)(?:\.env)?\][\s\S]*?(?=\n\[|$)/g, '');
       fs.writeFileSync(cfgPath, next.trimEnd() + '\n', 'utf8');
     }
   }

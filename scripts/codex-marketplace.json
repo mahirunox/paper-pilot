@@ -1,7 +1,7 @@
 {
   "name": "paperpilot-local",
   "interface": {
-    "displayName": "本机 Paper Pilot"
+    "displayName": "Paper Pilot (Local)"
   },
   "plugins": [
     {

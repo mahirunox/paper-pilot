@@ -19,7 +19,7 @@ import {
   readPdfChunkByDocId,
   searchLocalPdfs,
 } from './library.js';
-import { renderObsidianMarkdown, writeObsidianNote } from './obsidian.js';
+import { writeObsidianNote } from './obsidian.js';
 import {
   addAnnotation,
   addQaItem,
@@ -89,7 +89,7 @@ function errResult(message: string) {
 const server = new McpServer(
   {
     name: 'paper-pilot',
-    version: '0.1.0',
+    version: '0.1.1',
   },
   {
     capabilities: {
@@ -348,6 +348,7 @@ server.registerTool(
       summaryMarkdown: z.string().optional().describe('Core summary section Markdown to store and render at the top of the note.'),
       targetDir: z.string().optional().describe('Optional override directory path inside Obsidian vault.'),
       fileName: z.string().optional().describe('Optional override filename (e.g. "2025 - Attention Is All You Need.md").'),
+      overwrite: z.boolean().optional().describe('Replace the exact target file, including any existing user notes. Defaults to false.'),
     },
   },
   async (args) => {
@@ -777,20 +778,13 @@ registerAppTool(
       docId: z.string(),
       targetDir: z.string().optional(),
       fileName: z.string().optional(),
+      overwrite: z.boolean().optional(),
     },
     _meta: APP_ONLY_META,
   },
   async (args) => {
     try {
-      const record = loadPaperRecord(args.docId);
-      if (!record) return errResult('Paper record not found');
-      const md = renderObsidianMarkdown(record);
-      const written = writeObsidianNote({
-        docId: args.docId,
-        markdownContent: md,
-        targetDir: args.targetDir,
-        fileName: args.fileName,
-      });
+      const written = writeObsidianNote(args);
       return okResult(`Exported to ${written.outputPath}`, { ok: true, ...written });
     } catch (err) {
       return errResult(err instanceof Error ? err.message : String(err));

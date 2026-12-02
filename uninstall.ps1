@@ -2,7 +2,8 @@ param(
   [switch]$Agy,
   [switch]$Codex,
   [switch]$All,
-  [switch]$PurgeData
+  [switch]$PurgeData,
+  [string]$CodexHome
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,5 +13,6 @@ if ($All) { $ArgsList += "--all" }
 elseif ($Codex) { $ArgsList += "--codex" }
 elseif ($Agy) { $ArgsList += "--agy" }
 if ($PurgeData) { $ArgsList += "--purge-data" }
+if ($CodexHome) { $ArgsList += @("--codex-home", $CodexHome) }
 
 node @ArgsList

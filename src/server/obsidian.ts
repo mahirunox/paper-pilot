@@ -12,6 +12,86 @@ const COLOR_LABEL: Record<string, string> = {
   rose: '疑问/局限',
 };
 
+const MANAGED_START = '<!-- paper-pilot:managed:start -->';
+const MANAGED_END = '<!-- paper-pilot:managed:end -->';
+const FRONTMATTER = /^\uFEFF?---\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+const DOC_ID_FIELD = /^(?:doc_id|"doc_id"|'doc_id')[ \t]*:[^\r\n]*(?:\r?\n|$)/gm;
+const STANDARD_HEADINGS = new Set(['核心摘要', '高亮批注与中英对照', '阅读问答精选']);
+
+function readDocId(markdown: string): string | undefined {
+  const fields = markdown.match(FRONTMATTER)?.[1].match(DOC_ID_FIELD);
+  if (fields?.length !== 1) return undefined;
+  const value = fields[0].slice(fields[0].indexOf(':') + 1).trim();
+  const match = value.match(/^(?:"([^"]+)"|'([^']+)'|([^\s#]+))(?:[ \t]+#.*)?$/);
+  return match ? (match[1] ?? match[2] ?? match[3]) : undefined;
+}
+
+function splitManagedBody(body: string): { before: string; managed: string; after: string } | undefined {
+  const start = /^<!-- paper-pilot:managed:start -->[ \t]*\r?$/m.exec(body);
+  if (!start) return undefined;
+  const remainder = body.slice(start.index + start[0].length);
+  const end = /^<!-- paper-pilot:managed:end -->[ \t]*\r?$/m.exec(remainder);
+  if (!end) return undefined;
+  return {
+    before: body.slice(0, start.index),
+    managed: remainder.slice(0, end.index),
+    after: remainder.slice(end.index + end[0].length),
+  };
+}
+
+function trailingLegacySections(body: string): string {
+  let fence = '';
+  let custom: string[] = [];
+  for (const line of body.split(/(?<=\n)/)) {
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(line);
+    if (fenceMatch) {
+      const [, marker, rest] = fenceMatch;
+      if (!fence) fence = marker;
+      else if (marker.startsWith(fence) && !rest.trim()) fence = '';
+    }
+    const heading = !fence && /^ {0,3}##[ \t]+(.+?)\s*$/.exec(line);
+    if (heading && STANDARD_HEADINGS.has(heading[1].replace(/[ \t]+#+$/, ''))) {
+      custom = [];
+    } else if (heading || custom.length) {
+      custom.push(line);
+    }
+  }
+  return custom.join('');
+}
+
+function joinNoteSections(...sections: string[]): string {
+  return sections
+    .map((section) => section.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd())
+    .filter(Boolean)
+    .join('\n\n') + '\n';
+}
+
+function prepareObsidianMarkdown(markdown: string, docId: string, existing?: string): {
+  content: string;
+  preservedUserContent: boolean;
+} {
+  const frontmatter = markdown.match(FRONTMATTER);
+  const fields = (frontmatter?.[1] ?? '').replace(DOC_ID_FIELD, '').trimEnd();
+  const header = ['---', fields, `doc_id: ${escapeYaml(docId)}`, '---'].filter(Boolean).join('\n');
+  const body = frontmatter ? markdown.slice(frontmatter[0].length) : markdown;
+  const incoming = splitManagedBody(body);
+  const existingBody = existing?.replace(FRONTMATTER, '');
+  const previous = existingBody === undefined ? undefined : splitManagedBody(existingBody);
+  const keptBefore = previous?.before ?? '';
+  const keptAfter = previous?.after ?? (existingBody === undefined ? '' : trailingLegacySections(existingBody));
+  const content = joinNoteSections(
+    header,
+    keptBefore,
+    incoming?.before ?? '',
+    MANAGED_START,
+    incoming?.managed ?? body,
+    MANAGED_END,
+    incoming?.after ?? '',
+    keptAfter,
+  );
+  return { content, preservedUserContent: Boolean(keptBefore.trim() || keptAfter.trim()) };
+}
+
 function sanitizeFileName(raw: string): string {
   return raw
     .replace(/[\\/:*?"<>|]/g, ' ')
@@ -78,7 +158,7 @@ export function renderObsidianMarkdown(
     }
   }
   lines.push(`updated: ${nowDate}`);
-  lines.push('---', '');
+  lines.push('---', '', MANAGED_START, '');
 
   lines.push(`# ${meta.title}`, '');
 
@@ -148,7 +228,8 @@ export function renderObsidianMarkdown(
     });
   }
 
-  return lines.join('\n').trimEnd() + '\n';
+  lines.push(MANAGED_END);
+  return lines.join('\n') + '\n';
 }
 
 export function resolveObsidianOutputPath(
@@ -179,7 +260,8 @@ export function writeObsidianNote(params: {
   summaryMarkdown?: string;
   targetDir?: string;
   fileName?: string;
-}): { outputPath: string; bytesWritten: number } {
+  overwrite?: boolean;
+}): { outputPath: string; bytesWritten: number; deduplicated?: boolean; preservedUserContent?: boolean } {
   const record = loadPaperRecord(params.docId);
   if (!record) {
     throw new Error(`未找到论文记录：${params.docId}`);
@@ -187,17 +269,46 @@ export function writeObsidianNote(params: {
   if (params.summaryMarkdown !== undefined) {
     record.summaryDraft = params.summaryMarkdown;
   }
-  const outputPath = resolveObsidianOutputPath(record, params.targetDir, params.fileName);
-  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  const content =
-    params.markdownContent && params.markdownContent.trim()
-      ? params.markdownContent
-      : renderObsidianMarkdown(record, { summaryMarkdown: params.summaryMarkdown });
-  fs.writeFileSync(outputPath, content, 'utf8');
+  const requestedPath = resolveObsidianOutputPath(record, params.targetDir, params.fileName);
+  const { dir, name, ext } = path.parse(requestedPath);
+  fs.mkdirSync(dir || '.', { recursive: true });
+  const markdown = params.markdownContent?.trim() ? params.markdownContent : renderObsidianMarkdown(record);
+  let { content, preservedUserContent } = prepareObsidianMarkdown(markdown, record.meta.docId);
+  let outputPath = requestedPath;
+  if (params.overwrite === true) {
+    fs.writeFileSync(outputPath, content, 'utf8');
+  } else {
+    const suffix = record.meta.docId.slice(0, 8);
+    for (let attempt = 1; ; attempt++) {
+      if (attempt > 1) {
+        const disambiguator = attempt === 2 ? suffix : `${suffix}-${attempt - 1}`;
+        outputPath = path.join(dir, `${name} (${disambiguator})${ext}`);
+      }
+      try {
+        fs.writeFileSync(outputPath, content, { encoding: 'utf8', flag: 'wx' });
+        break;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      }
+      let existing: string;
+      try {
+        existing = fs.readFileSync(outputPath, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw err;
+      }
+      if (readDocId(existing) !== record.meta.docId) continue;
+      ({ content, preservedUserContent } = prepareObsidianMarkdown(markdown, record.meta.docId, existing));
+      fs.writeFileSync(outputPath, content, 'utf8');
+      break;
+    }
+  }
   record.lastObsidianPath = outputPath;
   savePaperRecord(record);
   return {
     outputPath,
     bytesWritten: Buffer.byteLength(content, 'utf8'),
+    ...(outputPath !== requestedPath && { deduplicated: true }),
+    ...(preservedUserContent && { preservedUserContent: true }),
   };
 }

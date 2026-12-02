@@ -21,9 +21,10 @@
    - **免费快译（默认开箱即用，免 Key）**：`ipv4first` + 打开论文后台预热长连接 + 双节点竞速（带单节点 429 自动冷却）+ 自动探测环境变量与 macOS/Windows 系统代理，热连接约 **0.2–0.4s** 出译文。
    - **高性价比学术大模型 API**：内置 DeepSeek（推荐）、Google Gemini API、Ollama 本地模型与任意 OpenAI 兼容接口（SiliconFlow / OpenRouter 等），API Key 以 `0600` 权限仅存于本机且永不暴露给对话模型。
    - **「⚡ 划词即译」开关**：顶部工具栏一键切换（默认关闭，防止划词高亮时误耗付费 Token），开启后松手即自动弹出译文；气泡内常驻一键转左侧 Agent 精译按钮。
-5. **零复制划词提问 & 一键合成 Obsidian 笔记**
-   - 选中段落点击「问 Agent」自动携带论文标题、页码、原文与周边语境提问，Agent 回答后通过 `record_qa_answer` 将精炼解答回写到右侧「笔记 → 划词问答」。
+5. **零复制划词提问 & 一键合成 Obsidian 笔记（同名防覆盖 + 手写内容保护）**
+   - 选中段落点击「问 Agent」自动携带论文标题、页码、原文与周边语境提问，Agent 回答后通过 `record_qa_answer` 回写，右侧「笔记 → 划词问答」会在提问后、打开抽屉、切换问答标签或窗口重新聚焦时自动静默同步，无需手动点刷新。
    - 点击 **「AI 整理核心摘要并写入 Obsidian」**，Agent 自动在笔记开头生成结构化「核心摘要」，完整归档每处高亮的「原文 + 中文对照 + 我的批注」以及标星筛选的「阅读问答精选」，写入你的 Obsidian Vault（也支持一键免模型直接导出）。
+   - **安全导出机制**：不同论文即使文件名/标题相同，导出时也会基于 `doc_id` 自动附加短 ID 去重，绝不静默覆盖他人笔记或已有手写文件；同一篇论文重复导出时，仅更新托管区块（`<!-- paper-pilot:managed:start/end -->`），完整保留你在笔记末尾手写的自定义章节。
 
 ---
 
@@ -31,7 +32,7 @@
 
 | 维度 | 支持范围 | 说明 |
 | :--- | :--- | :--- |
-| **操作系统** | **macOS / Windows / Linux** | Node.js `>= 20`（Node 22+ 走内置 `node:sqlite`，旧版自动回退 `py -3` / `python` / `python3`） |
+| **操作系统** | **macOS / Windows / Linux** | Node.js `>= 20`（Node 22+ 走内置 `node:sqlite`，旧版自动回退 `py -3` / `python` / `python3`）。目前已在 macOS 完成双端实机验收；Windows / Linux 已完成跨平台路径、代理与脚本适配，欢迎提交实机反馈 |
 | **Antigravity（AGY）** | 原生完整支持 | 声明 `_meta["com.google.antigravity/ui"]`：`aux_pane` 侧边栏、`global` 全屏与 `.pdf` 文件视图 |
 | **Codex Desktop App** | 原生完整支持 | 声明 `_meta["openai/ui"]`：`thread` 侧边栏、`global` 全屏与 `.pdf` 文件视图，自带 `.codex-plugin/plugin.json` 与 `.mcp.json` |
 | **其他 MCP Apps 客户端** | 标准协议兼容 | Claude Desktop / Cursor / VS Code Copilot 可直接挂载 `dist/server.mjs` 按 `io.modelcontextprotocol/ui` 运行 |
@@ -90,7 +91,7 @@ bash uninstall.sh --all --purge-data # 卸载全部并清理本地阅读数据
 ```bash
 npm run typecheck   # TypeScript 严格类型检查
 npm run build       # 构建单文件前端 (dist/index.html) 与 MCP Server (dist/server.mjs)
-npm test            # 运行 MCP stdio、双宿主元数据、Zotero 与 Obsidian 导出端到端测试
+npm test            # 运行 MCP stdio、双宿主元数据、真实 2 页 PDF (pdfjs-dist) 解析、Obsidian 防覆盖与隔离安装卸载测试
 ```
 
 ## License

@@ -2,7 +2,7 @@
 name: paper-pilot
 description: >
   Use Paper Pilot interactive PDF reader MCP App alongside the conversation:
-  open papers from Zotero or local folders in the side panel, answer select-to-ask
+  open papers from Zotero or local folders in the side panel or inline, answer select-to-ask
   and formula/figure snip questions from Paper Pilot and sync concise answers back,
   and synthesize bilingual highlights, reading Q&A, and a top-level core summary
   into Obsidian Markdown notes.
@@ -10,7 +10,7 @@ description: >
 
 # Paper Pilot Scholarly Reading Workflow
 
-You are collaborating with the user inside **Paper Pilot**, an interactive PDF reader running in the side panel (Antigravity `paper-pilot_reader` or Codex Desktop App `paper-pilot` MCP server).
+You are collaborating with the user in **Paper Pilot**, an interactive PDF reader that can appear in a side panel or inline in the conversation, depending on host capabilities.
 
 ## 1. Opening a Paper
 
