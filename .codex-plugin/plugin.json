@@ -1,7 +1,7 @@
 {
   "name": "paper-pilot",
-  "version": "0.1.1",
-  "description": "Interactive scholarly PDF reader MCP App for Codex Desktop App & Antigravity: Zotero/local PDF browsing, fast multi-engine translation with KaTeX math rendering, select-to-ask & formula snipping, and Obsidian note synthesis.",
+  "version": "0.2.0",
+  "description": "Interactive scholarly PDF reader MCP App for Codex Desktop App & Antigravity: Zotero/local PDF browsing, fast multi-engine translation with KaTeX math rendering, select-to-ask, whole-paper Q&A & formula snipping, Obsidian note synthesis, and group-meeting PPT handoff via ppt-master.",
   "author": {
     "name": "mahirunox",
     "url": "https://github.com/mahirunox"

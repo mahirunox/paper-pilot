@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Library,
+  MessageSquarePlus,
   Minus,
   NotebookPen,
   Plus,
@@ -20,9 +21,14 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { AskPaperPopover } from './components/AskPaperPopover.js';
 import { LibraryPanel, type InitialZoteroPayload } from './components/LibraryPanel.js';
 import { NotesDrawer } from './components/NotesDrawer.js';
 import { PdfViewport } from './components/PdfViewport.js';
+import {
+  PresentationModal,
+  type PresentationRequestOptions,
+} from './components/PresentationModal.js';
 import { SelectionPopover } from './components/SelectionPopover.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { baseName, toFileUri } from './pathUtils.js';
@@ -31,13 +37,29 @@ import type {
   HighlightColor,
   PaperMeta,
   PaperRecord,
+  PresentationSettings,
+  PresentationTemplatePreset,
   PublicSettings,
   QaItem,
+  QaScope,
   SelectionDraft,
   TranslatorProvider,
   TranslatorStatus,
   ZoteroPaperSummary,
 } from './types.js';
+
+const DEFAULT_PRESENTATION_SETTINGS: PresentationSettings = {
+  skillMode: 'auto',
+  customSkillName: '',
+  defaultMode: 'default',
+  defaultScenario: 'group_meeting',
+  defaultSlideRange: '10-14',
+  defaultLanguage: '中文（保留关键英文术语）',
+  defaultPptxStrategy: 'fill_native',
+  templates: [],
+  defaultTemplateId: '',
+  templateWorkspace: '',
+};
 
 const CHUNK_BYTES = 512 * 1024;
 const FOCUS_REFRESH_INTERVAL = 2_000;
@@ -118,7 +140,10 @@ export const AppRoot: React.FC = () => {
 
   const [showLibrary, setShowLibrary] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
+  const [showAskPopover, setShowAskPopover] = useState(false);
+  const [showPresentationModal, setShowPresentationModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [obsidianNoteExists, setObsidianNoteExists] = useState(false);
   const [snipMode, setSnipMode] = useState(false);
   const [selection, setSelection] = useState<SelectionDraft | null>(null);
   const [pendingSnip, setPendingSnip] = useState<{
@@ -161,12 +186,16 @@ export const AppRoot: React.FC = () => {
     const snapshot = currentRecord.current;
     const activePaper = qaPolling.current;
     if (!docId || !activePaper || snapshot?.meta.docId !== docId) return;
-    const request = refreshInFlight.current ?? callServer<{ record: PaperRecord }>(
+    const request = refreshInFlight.current ?? callServer<{
+      record: PaperRecord;
+      obsidianNoteExists?: boolean;
+    }>(
       'app_refresh_paper', { docId },
-    ).then(({ record: latest }) => {
+    ).then(({ record: latest, obsidianNoteExists: noteExists }) => {
       if (qaPolling.current === activePaper && latest) {
         // A local edit or a paper change may have landed while the refresh was in flight.
         setRecord((prev) => prev === snapshot ? latest : prev);
+        setObsidianNoteExists(Boolean(noteExists));
       }
     });
     refreshInFlight.current = request;
@@ -364,6 +393,9 @@ export const AppRoot: React.FC = () => {
         });
         if (seq !== loadSeqRef.current) return;
         setRecord(reg.record);
+        setObsidianNoteExists(false);
+        setShowAskPopover(false);
+        setShowPresentationModal(false);
         setCurrentPage(reg.record.lastPage || 1);
         setPageInput(String(reg.record.lastPage || 1));
         setPdfBytes(bytes);
@@ -399,7 +431,7 @@ export const AppRoot: React.FC = () => {
 
   // Connect to Antigravity MCP App host (register handlers BEFORE connect!)
   useEffect(() => {
-    const app = new McpApp({ name: 'Paper Pilot', version: '0.1.1' }, {});
+    const app = new McpApp({ name: 'Paper Pilot', version: '0.2.0' }, {});
     appRef.current = app;
 
     app.onhostcontextchanged = (ctx) => {
@@ -439,9 +471,12 @@ export const AppRoot: React.FC = () => {
           const rec = sc.record as PaperRecord;
           const initPage = typeof sc.initialPage === 'number' ? sc.initialPage : rec.lastPage || 1;
           setRecord(rec);
+          setObsidianNoteExists(Boolean(sc.obsidianNoteExists));
           setCurrentPage(initPage);
           setPageInput(String(initPage));
           setShowLibrary(false);
+          setShowAskPopover(false);
+          setShowPresentationModal(false);
           void loadPdfByDocId(rec.meta.docId).then(() => {
             if (initPage > 1) {
               setJumpTarget({ page: initPage, seq: Date.now() });
@@ -490,17 +525,24 @@ export const AppRoot: React.FC = () => {
   const openPaperRecord = useCallback(
     async (payload: Record<string, unknown>) => {
       try {
-        const res = await callServer<{ record: PaperRecord; recent: PaperMeta[] }>(
+        const res = await callServer<{
+          record: PaperRecord;
+          obsidianNoteExists?: boolean;
+          recent: PaperMeta[];
+        }>(
           'app_open_paper',
           payload,
         );
         setRecord(res.record);
+        setObsidianNoteExists(Boolean(res.obsidianNoteExists));
         if (res.recent) setRecent(res.recent);
         const targetPage = res.record.lastPage || 1;
         setCurrentPage(targetPage);
         setPageInput(String(targetPage));
         setShowLibrary(false);
         setShowNotes(false);
+        setShowAskPopover(false);
+        setShowPresentationModal(false);
         setSnipMode(false);
         await loadPdfByDocId(res.record.meta.docId);
         if (targetPage > 1) {
@@ -721,6 +763,7 @@ export const AppRoot: React.FC = () => {
       const logged = await callServer<{ item: QaItem }>('app_add_qa', {
         docId: record.meta.docId,
         page: sel.page,
+        kind: 'selection',
         selectedText: sel.text,
         contextSnippet: sel.contextSnippet,
         question,
@@ -757,6 +800,65 @@ export const AppRoot: React.FC = () => {
       showToast('已携带原文语境发给左侧 Agent');
     },
     [callServer, record, showToast, watchQaAnswer],
+  );
+
+  const handleAskGeneral = useCallback(
+    async (question: string, scope: QaScope): Promise<boolean> => {
+      const app = appRef.current;
+      if (!app || !record) return false;
+      const logged = await callServer<{ item: QaItem }>('app_add_qa', {
+        docId: record.meta.docId,
+        page: currentPage,
+        kind: 'general',
+        scope,
+        selectedText: '',
+        question,
+        meaningful: true,
+      });
+      const qaId = logged.item?.id || '';
+      if (logged.item) {
+        setRecord((prev) =>
+          prev?.meta.docId === record.meta.docId && !prev.qa.some((qa) => qa.id === qaId)
+            ? { ...prev, qa: [...prev.qa, logged.item] }
+            : prev,
+        );
+      }
+
+      const scopeLine =
+        scope === 'page'
+          ? `当前阅读第 ${currentPage} 页（请结合全文语境作答）`
+          : `整篇论文（当前阅读至 p.${currentPage}）`;
+      const metaBits = [
+        record.meta.authors.length > 0 ? record.meta.authors.slice(0, 4).join(', ') : '',
+        record.meta.venue,
+        record.meta.year,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      const lines = [
+        `[Paper Pilot · 全文提问]`,
+        `- 论文：《${record.meta.title}》 (docId: \`${record.meta.docId}\`, qaId: \`${qaId}\`)`,
+        metaBits ? `- 文献信息：${metaBits}` : '',
+        `- 提问范围：${scopeLine}`,
+        record.meta.pdfPath ? `- PDF 路径：\`${record.meta.pdfPath}\`` : '',
+        record.meta.abstractText
+          ? `- 摘要参考：${record.meta.abstractText.slice(0, 420)}`
+          : '',
+        `- 我的问题：${question}`,
+        '',
+        `如需核对论文细节请直接读取 PDF 路径（或调用 \`get_paper_reading_bundle(docId="${record.meta.docId}")\` 参考已记录的高亮与问答）。请在回答清晰后，调用 \`record_qa_answer\`（docId=\`${record.meta.docId}\`, qaId=\`${qaId}\`）将精炼解答同步回 Paper Pilot 笔记面板。`,
+      ].filter(Boolean);
+
+      const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text: lines.join('\n') }] });
+      if (sent.isError) {
+        showToast('当前宿主未能发送此提问');
+        return false;
+      }
+      watchQaAnswer(record.meta.docId, qaId);
+      showToast('已发给左侧 Agent，解答将自动同步进阅读问答');
+      return true;
+    },
+    [callServer, currentPage, record, showToast, watchQaAnswer],
   );
 
   const handleAttachContext = useCallback(
@@ -802,6 +904,7 @@ export const AppRoot: React.FC = () => {
         const logged = await callServer<{ item: QaItem }>('app_add_qa', {
           docId: record.meta.docId,
           page: pendingSnip.page,
+          kind: 'snip',
           selectedText: '',
           question: q,
           snipPath: saved.snipPath,
@@ -930,6 +1033,124 @@ export const AppRoot: React.FC = () => {
     showToast('已发给左侧 Agent 整理并写入 Obsidian');
   }, [record, settings, showToast]);
 
+  const handleOpenPresentationModal = useCallback(() => {
+    setShowAskPopover(false);
+    setShowPresentationModal(true);
+    void handleRefreshRecord(true);
+  }, [handleRefreshRecord]);
+
+  const handleSaveTemplates = useCallback(
+    async (templates: PresentationTemplatePreset[], defaultTemplateId: string) => {
+      const res = await callServer<{ settings: PublicSettings }>('app_save_settings', {
+        presentation: { templates, defaultTemplateId },
+      });
+      if (res.settings) setSettings(res.settings);
+      showToast('已更新常用 PPT 模板预设');
+    },
+    [callServer, showToast],
+  );
+
+  const handleGeneratePresentation = useCallback(
+    async (opts: PresentationRequestOptions) => {
+      const app = appRef.current;
+      if (!app || !record) return;
+      const pptSettings = settings?.presentation || DEFAULT_PRESENTATION_SETTINGS;
+      const hasObsidianNote = Boolean(record.lastObsidianPath && obsidianNoteExists);
+      const snipCount = record.qa.filter((item) => Boolean(item.snipPath)).length;
+      const targetHint = settings?.obsidian.vaultDir
+        ? `${settings.obsidian.vaultDir}${settings.obsidian.notesSubdir ? `/${settings.obsidian.notesSubdir}` : ''}`
+        : '（请先检查 get_paper_reading_bundle 中的 Obsidian Vault 路径）';
+
+      const scenarioTextMap = {
+        group_meeting: '组会精读汇报（结构建议：研究痛点与背景 → 核心方法与公式直觉 → 实验结果与消融 → 局限性与对本组研究的启发）',
+        quick_share: '5–8 分钟快速论文分享（节奏紧凑，聚焦核心问题、关键创新与主结论）',
+        deep_dive: '深度方法拆解 / Journal Club（侧重理论框架、核心公式推导、算法细节与批判性讨论）',
+      } as const;
+
+      const skillDirective =
+        pptSettings.skillMode === 'ppt-master'
+          ? '请使用 `ppt-master` Skill（先读取其 `SKILL.md` 并严格按其路由与执行纪律推进）。'
+          : pptSettings.skillMode === 'custom' && pptSettings.customSkillName.trim()
+            ? `请优先使用 \`${pptSettings.customSkillName.trim()}\` Skill 制作 PPT；若当前环境未安装该 Skill，再检查是否已安装 \`ppt-master\` 或其他 PPT Skill。`
+            : '请优先使用当前环境已安装的 `ppt-master` Skill（先读取其 `SKILL.md` 并严格按其路由与门控推进）；若未安装 `ppt-master`，可调用其他已安装的 PPT Skill，或在说明安装方式后先输出逐页组会大纲 Markdown 兜底。';
+
+      const generateModeDirective =
+        opts.generateMode === 'quick'
+          ? 'Quick 快速出稿模式（explicit quick/fast generate intent：若使用 `ppt-master`，请直接走 `quick-generate` 快速输出可编辑 `.pptx`，跳过策略确认环节）。'
+          : 'Default 精雕规划模式（若使用 `ppt-master`，请按 `generate-pptx` 完整规划与确认门控分步推进，并在大纲/版式确认后导出可编辑 `.pptx`）。';
+
+      const selectedTemplate = opts.selectedTemplate;
+      const isNativeFill =
+        selectedTemplate?.kind === 'pptx' && opts.pptxStrategy === 'fill_native';
+
+      const modeDirective = isNativeFill
+        ? '原生模板填入模式（保留该 `.pptx` 模板的原版母版、Logo 与页面视觉，将论文笔记精准填入、重排或复用契合版式；若使用 `ppt-master`，请直接走 `Edit Native PPTX` 路由，切勿从零重画）。'
+        : selectedTemplate?.kind === 'pptx'
+          ? `参考模板风格重做模式（提取该 \`.pptx\` 的配色与学术视觉气质重新设计每一页；${generateModeDirective}）`
+          : generateModeDirective;
+
+      const steps: string[] = [];
+      if (hasObsidianNote) {
+        steps.push(
+          `1. 使用 \`read_file\` 读取已写好的 Obsidian 笔记 \`${record.lastObsidianPath}\` 作为 PPT 主干内容（保留用户的核心摘要与手写思考），同时调用 \`get_paper_reading_bundle(docId="${record.meta.docId}")\` 获取完整文献元数据、批注与素材清单。`,
+        );
+      } else if (opts.writeObsidianFirst) {
+        steps.push(
+          `1. **先写入 Obsidian 笔记**：先按 \`paper-pilot\` 流程调用 \`get_paper_reading_bundle(docId="${record.meta.docId}")\`，提炼「核心摘要」并保留全部高亮批注与精选问答，调用 \`save_obsidian_note\` 写入目录 \`${targetHint}\`；随后紧接着以这份刚生成的 Markdown 笔记作为主源素材制作 PPT。`,
+        );
+      } else {
+        steps.push(
+          `1. 调用 \`get_paper_reading_bundle(docId="${record.meta.docId}")\` 获取论文元数据、高亮批注、阅读问答与摘要草稿，并直接结合原文 PDF 起稿制作 PPT（本次无需先导出 Obsidian 笔记）。`,
+        );
+      }
+      steps.push(`2. ${skillDirective}`);
+      steps.push(
+        `3. 汇报要求：场景=${scenarioTextMap[opts.scenario]}；目标页数=${opts.slideRange} 页；语言=${opts.language}；制作模式=${modeDirective}`,
+      );
+      if (opts.includeSnips && snipCount > 0) {
+        steps.push(
+          `4. 配图素材：本次阅读共框选保存了 ${snipCount} 张公式/图表截图，请从 \`get_paper_reading_bundle\` 返回的 \`snipAssets\` 中择优嵌入对应页面（如需更清晰原图可结合原文 PDF 核对）。`,
+        );
+      }
+      if (selectedTemplate) {
+        if (selectedTemplate.kind === 'pptx') {
+          steps.push(
+            isNativeFill
+              ? `- 指定学校/课题组原生 PPTX 模板：「${selectedTemplate.name}」\`${selectedTemplate.path}\`（作为原生母本填入本次论文笔记，保留原模板视觉设计）。`
+              : `- 风格参考 PPTX 模板：「${selectedTemplate.name}」\`${selectedTemplate.path}\`（参考其品牌配色与风格重新生成页面）。`,
+          );
+        } else {
+          steps.push(
+            `- 指定模板工作区根目录：「${selectedTemplate.name}」\`${selectedTemplate.path}\`（请直接消费该工作区根目录，不要截断到内部 \`templates/\` 子目录）。`,
+          );
+        }
+      }
+      if (opts.extraFocus) {
+        steps.push(`- 本次汇报额外侧重点：${opts.extraFocus}`);
+      }
+
+      const lines = [
+        `[Paper Pilot · 基于笔记生成汇报 PPT]`,
+        `- 论文：《${record.meta.title}》 (docId: \`${record.meta.docId}\`)`,
+        record.meta.pdfPath ? `- 原文 PDF：\`${record.meta.pdfPath}\`` : '',
+        hasObsidianNote ? `- Obsidian 笔记：\`${record.lastObsidianPath}\`` : '',
+        selectedTemplate ? `- 选用 PPT 模板：「${selectedTemplate.name}」(\`${selectedTemplate.path}\`)` : '',
+        '',
+        ...steps,
+      ].filter(Boolean);
+
+      const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text: lines.join('\n') }] });
+      if (sent.isError) {
+        showToast('当前宿主未能发送 PPT 生成请求');
+        return;
+      }
+      setShowPresentationModal(false);
+      setShowNotes(false);
+      showToast('已发给左侧 Agent 启动组会 PPT 制作流程');
+    },
+    [obsidianNoteExists, record, settings, showToast],
+  );
+
   const handleExportRawObsidian = useCallback(async () => {
     if (!record) return;
     try {
@@ -937,6 +1158,7 @@ export const AppRoot: React.FC = () => {
         docId: record.meta.docId,
       });
       await handleRefreshRecord(true);
+      setObsidianNoteExists(true);
       setRecord((prev) => prev?.meta.docId === record.meta.docId
         ? { ...prev, lastObsidianPath: res.outputPath }
         : prev);
@@ -1072,11 +1294,26 @@ export const AppRoot: React.FC = () => {
               </button>
 
               <button
+                className={`pl-btn ${showAskPopover ? 'pl-btn-active' : ''}`}
+                disabled={!canMessage}
+                title={canMessage ? '免划词直接向左侧 Agent 提问整篇论文或当前页，回答自动收录进笔记' : '仅在对话侧边栏中可用'}
+                onClick={() => {
+                  setSelection(null);
+                  setSnipMode(false);
+                  setShowLibrary(false);
+                  setShowAskPopover((v) => !v);
+                }}
+              >
+                <MessageSquarePlus size={14} /> 问论文
+              </button>
+
+              <button
                 className={`pl-btn ${snipMode ? 'pl-btn-active' : ''}`}
                 disabled={!canMessage}
                 title={canMessage ? '拖拽框选公式或图表，截图发给左侧 Agent 解读' : '仅在对话侧边栏中可用'}
                 onClick={() => {
                   setSelection(null);
+                  setShowAskPopover(false);
                   setSnipMode((v) => !v);
                 }}
               >
@@ -1085,9 +1322,10 @@ export const AppRoot: React.FC = () => {
 
               <button
                 className={`pl-btn ${showNotes ? 'pl-btn-active' : ''}`}
-                title="查看批注、问答与导出 Obsidian"
+                title="查看批注、阅读问答、导出 Obsidian 或生成组会 PPT"
                 onClick={() => {
                   setShowLibrary(false);
+                  setShowAskPopover(false);
                   setShowNotes((v) => !v);
                 }}
               >
@@ -1123,6 +1361,17 @@ export const AppRoot: React.FC = () => {
               onHighlightClick={() => setShowNotes(true)}
               onSnipCaptured={handleSnipCaptured}
             />
+
+            {showAskPopover && (
+              <AskPaperPopover
+                paperTitle={record.meta.title}
+                currentPage={currentPage}
+                hostLabel={hostLabel}
+                canMessage={canMessage}
+                onAsk={handleAskGeneral}
+                onClose={() => setShowAskPopover(false)}
+              />
+            )}
 
             {selection && (
               <SelectionPopover
@@ -1176,18 +1425,23 @@ export const AppRoot: React.FC = () => {
             {showNotes && (
               <NotesDrawer
                 record={record}
+                currentPage={currentPage}
+                hostLabel={hostLabel}
                 canMessage={canMessage}
                 obsidianConfigured={Boolean(settings?.obsidian.vaultDir)}
+                obsidianNoteExists={obsidianNoteExists}
                 onClose={() => setShowNotes(false)}
                 onJumpToPage={jumpToPage}
                 onUpdateAnnotation={handleUpdateAnnotation}
                 onDeleteAnnotation={handleDeleteAnnotation}
                 onTranslateAnnotation={handleTranslateAnnotation}
+                onAskGeneral={handleAskGeneral}
                 onToggleQaMeaningful={handleToggleQaMeaningful}
                 onDeleteQa={handleDeleteQa}
                 onRefreshRecord={() => handleRefreshRecord()}
                 onOpenQaTab={() => void handleRefreshRecord(true)}
                 onSynthesizeObsidian={handleSynthesizeObsidian}
+                onOpenPresentationModal={handleOpenPresentationModal}
                 onExportRawObsidian={handleExportRawObsidian}
                 onOpenObsidianFile={handleOpenObsidianFile}
                 onOpenSettings={() => setShowSettings(true)}
@@ -1297,11 +1551,28 @@ export const AppRoot: React.FC = () => {
         </div>
       )}
 
+      {showPresentationModal && record && (
+        <PresentationModal
+          record={record}
+          obsidianNoteExists={obsidianNoteExists}
+          obsidianConfigured={Boolean(settings?.obsidian.vaultDir)}
+          presentationSettings={settings?.presentation || DEFAULT_PRESENTATION_SETTINGS}
+          hostLabel={hostLabel}
+          canMessage={canMessage}
+          callServer={callServer}
+          onSaveTemplates={handleSaveTemplates}
+          onSubmit={handleGeneratePresentation}
+          onOpenSettings={() => setShowSettings(true)}
+          onClose={() => setShowPresentationModal(false)}
+        />
+      )}
+
       {showSettings && settings && (
         <SettingsModal
           settings={settings}
           translatorStatus={translatorStatus}
           detectedVaults={detectedVaults}
+          callServer={callServer}
           onSave={handleSaveSettings}
           onClose={() => setShowSettings(false)}
         />

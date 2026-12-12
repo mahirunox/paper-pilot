@@ -2,6 +2,27 @@ export type PaperSource = 'zotero' | 'local' | 'file_view';
 
 export type HighlightColor = 'yellow' | 'blue' | 'green' | 'rose';
 
+export type QaKind = 'selection' | 'snip' | 'general';
+
+export type QaScope = 'paper' | 'page';
+
+export type PresentationSkillMode = 'auto' | 'ppt-master' | 'custom';
+
+export type PresentationGenerateMode = 'default' | 'quick';
+
+export type PresentationScenario = 'group_meeting' | 'quick_share' | 'deep_dive';
+
+export type PresentationTemplateKind = 'pptx' | 'workspace';
+
+export type PresentationPptxStrategy = 'fill_native' | 'style_reference';
+
+export interface PresentationTemplatePreset {
+  id: string;
+  name: string;
+  path: string;
+  kind: PresentationTemplateKind;
+}
+
 export type TranslatorProvider =
   | 'agy_flash'
   | 'deepseek'
@@ -52,6 +73,8 @@ export interface AnnotationItem {
 export interface QaItem {
   id: string;
   page: number;
+  kind?: QaKind;
+  scope?: QaScope;
   selectedText: string;
   contextSnippet: string;
   question: string;
@@ -95,10 +118,24 @@ export interface ObsidianSettings {
   notesSubdir: string;
 }
 
+export interface PresentationSettings {
+  skillMode: PresentationSkillMode;
+  customSkillName: string;
+  defaultMode: PresentationGenerateMode;
+  defaultScenario: PresentationScenario;
+  defaultSlideRange: string;
+  defaultLanguage: string;
+  defaultPptxStrategy: PresentationPptxStrategy;
+  templates: PresentationTemplatePreset[];
+  defaultTemplateId: string;
+  templateWorkspace: string;
+}
+
 export interface PluginSettings {
   translator: TranslatorSettings;
   zotero: ZoteroSettings;
   obsidian: ObsidianSettings;
+  presentation: PresentationSettings;
   localFolders: string[];
 }
 
@@ -136,4 +173,8 @@ export interface LocalDirEntry {
   isDir: boolean;
   sizeBytes: number;
   mtimeMs: number;
+}
+
+export interface TemplateDirEntry extends LocalDirEntry {
+  isTemplateWorkspace?: boolean;
 }

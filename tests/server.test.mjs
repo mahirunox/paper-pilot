@@ -154,10 +154,10 @@ test('Paper Pilot bundled MCP server end-to-end lifecycle', async () => {
           'io.modelcontextprotocol/ui': {},
         },
       },
-      clientInfo: { name: 'paper-pilot-test', version: '0.1.1' },
+      clientInfo: { name: 'paper-pilot-test', version: '0.2.0' },
     });
     assert.equal(init.serverInfo.name, 'paper-pilot');
-    assert.equal(init.serverInfo.version, '0.1.1');
+    assert.equal(init.serverInfo.version, '0.2.0');
     client.notify('notifications/initialized', {});
 
     // 2. Verify tools & Antigravity entrypoints metadata
@@ -196,16 +196,64 @@ test('Paper Pilot bundled MCP server end-to-end lifecycle', async () => {
     assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
     assert.ok(resRead.contents[0].text.includes('<!doctype html>') || resRead.contents[0].text.includes('<!DOCTYPE html>'));
 
-    // 4. Settings: save API key & Obsidian vault, confirm API key is stripped from public view
+    // 4. Settings: legacy templateWorkspace migration, template browser, multi-template presets & API key stripping
+    const tplRoot = path.join(tmpRoot, 'ppt-templates');
+    const schoolPptx = path.join(tplRoot, 'School_Seminar_Template.pptx');
+    const labWorkspace = path.join(tplRoot, 'Lab_Deck_Workspace');
+    fs.mkdirSync(path.join(labWorkspace, 'templates'), { recursive: true });
+    fs.writeFileSync(schoolPptx, Buffer.from('PK\x03\x04dummy-pptx'));
+    fs.writeFileSync(path.join(tplRoot, 'ignore.txt'), 'not a ppt template');
+
+    const tplBrowse = await client.callTool('app_browse_templates', { dirPath: tplRoot });
+    assert.equal(tplBrowse.entries.length, 2);
+    assert.equal(tplBrowse.entries[0].name, 'Lab_Deck_Workspace');
+    assert.equal(tplBrowse.entries[0].isTemplateWorkspace, true);
+    assert.equal(tplBrowse.entries[1].name, 'School_Seminar_Template.pptx');
+    assert.equal(tplBrowse.entries[1].isDir, false);
+
+    const inspectedPptx = await client.callTool('app_browse_templates', { inspectPath: schoolPptx });
+    assert.equal(inspectedPptx.inspected.exists, true);
+    assert.equal(inspectedPptx.inspected.kind, 'pptx');
+    assert.equal(inspectedPptx.inspected.suggestedName, 'School_Seminar_Template');
+
+    const inspectedWs = await client.callTool('app_browse_templates', { inspectPath: labWorkspace });
+    assert.equal(inspectedWs.inspected.exists, true);
+    assert.equal(inspectedWs.inspected.kind, 'workspace');
+    assert.equal(inspectedWs.inspected.isTemplateWorkspace, true);
+
+    const legacyMigrated = await client.callTool('app_save_settings', {
+      translator: { provider: 'deepseek', apiKey: 'sk-secret-test-key' },
+      obsidian: { vaultDir, notesSubdir: 'Paper Notes' },
+      presentation: {
+        skillMode: 'ppt-master',
+        defaultMode: 'quick',
+        defaultSlideRange: '8-10',
+        templateWorkspace: labWorkspace,
+      },
+    });
+    assert.equal(legacyMigrated.settings.presentation.templates.length, 1);
+    assert.equal(legacyMigrated.settings.presentation.defaultTemplateId, 'tpl_legacy_workspace');
+
     const savedSettings = await client.request('tools/call', {
       name: 'app_save_settings',
       arguments: {
-        translator: { provider: 'deepseek', apiKey: 'sk-secret-test-key' },
-        obsidian: { vaultDir, notesSubdir: 'Paper Notes' },
+        presentation: {
+          defaultPptxStrategy: 'fill_native',
+          templates: [
+            { id: 'tpl_school', name: '学校组会模板', path: schoolPptx, kind: 'pptx' },
+            { id: 'tpl_lab', name: '课题组工作区', path: labWorkspace, kind: 'workspace' },
+          ],
+          defaultTemplateId: 'tpl_school',
+        },
       },
     });
     assert.equal(savedSettings.structuredContent.settings.translator.hasApiKey, true);
     assert.equal('apiKey' in savedSettings.structuredContent.settings.translator, false);
+    assert.equal(savedSettings.structuredContent.settings.presentation.skillMode, 'ppt-master');
+    assert.equal(savedSettings.structuredContent.settings.presentation.defaultMode, 'quick');
+    assert.equal(savedSettings.structuredContent.settings.presentation.defaultSlideRange, '8-10');
+    assert.equal(savedSettings.structuredContent.settings.presentation.templates.length, 2);
+    assert.equal(savedSettings.structuredContent.settings.presentation.defaultTemplateId, 'tpl_school');
 
     // 5. Local browse + open paper + chunk read
     const browse = await client.request('tools/call', {
@@ -293,10 +341,43 @@ test('Paper Pilot bundled MCP server end-to-end lifecycle', async () => {
       },
     });
     assert.equal(synced.structuredContent.item.answer.includes('远期累积变形惩罚'), true);
-    const refreshed = await client.callTool('app_refresh_paper', { docId });
-    assert.equal(refreshed.record.qa.find((item) => item.id === qaId).answer, synced.structuredContent.item.answer);
 
-    // 7. Snip PNG save
+    // 6b. Whole-paper general Q&A (no selectedText) + direct-chat fallback Q&A creation
+    const generalQa = await client.callTool('app_add_qa', {
+      docId,
+      page: 2,
+      kind: 'general',
+      scope: 'paper',
+      question: '这篇论文的核心创新与隐含假设是什么？',
+      meaningful: true,
+    });
+    assert.equal(generalQa.item.kind, 'general');
+    assert.equal(generalQa.item.scope, 'paper');
+    assert.equal(generalQa.item.selectedText, '');
+    await client.callTool('record_qa_answer', {
+      docId,
+      qaId: generalQa.item.id,
+      answer: '核心创新是将执行器布置建模为序列决策；隐含假设为结构刚度线性叠加。',
+      meaningful: true,
+    });
+
+    const directFallbackQa = await client.callTool('record_qa_answer', {
+      docId,
+      kind: 'general',
+      scope: 'paper',
+      question: '适合组会汇报的关键结论有哪些？',
+      answer: '重点强调序列策略相比贪心基线降低装配变形的实验收益。',
+      meaningful: true,
+    });
+    assert.equal(directFallbackQa.item.kind, 'general');
+    assert.equal(directFallbackQa.item.scope, 'paper');
+
+    const refreshed = await client.callTool('app_refresh_paper', { docId });
+    assert.equal(refreshed.obsidianNoteExists, false);
+    assert.equal(refreshed.record.qa.find((item) => item.id === qaId).answer, synced.structuredContent.item.answer);
+    assert.equal(refreshed.record.qa.length, 3);
+
+    // 7. Snip PNG save & attach to Q&A so reading bundle exposes snipAssets for PPT handoff
     const tinyPng =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0s0AAAAASUVORK5CYII=';
     const snip = await client.request('tools/call', {
@@ -304,6 +385,15 @@ test('Paper Pilot bundled MCP server end-to-end lifecycle', async () => {
       arguments: { docId, page: 2, dataUrl: tinyPng },
     });
     assert.ok(fs.existsSync(snip.structuredContent.snipPath));
+    await client.callTool('app_add_qa', {
+      docId,
+      page: 2,
+      kind: 'snip',
+      question: '解读图 2 变形对比曲线',
+      snipPath: snip.structuredContent.snipPath,
+      answer: '图 2 显示所提策略在多步后变形收敛更快。',
+      meaningful: true,
+    });
 
     // 8. Reading bundle & Obsidian export with Core Summary at top
     const bundle = await client.request('tools/call', {
@@ -311,7 +401,14 @@ test('Paper Pilot bundled MCP server end-to-end lifecycle', async () => {
       arguments: { docId },
     });
     assert.equal(bundle.structuredContent.annotations.length, 1);
-    assert.equal(bundle.structuredContent.qa.length, 1);
+    assert.equal(bundle.structuredContent.qa.length, 4);
+    assert.equal(bundle.structuredContent.obsidianNoteExists, false);
+    assert.equal(bundle.structuredContent.snipAssets.length, 1);
+    assert.equal(bundle.structuredContent.snipAssets[0].snipPath, snip.structuredContent.snipPath);
+    assert.equal(bundle.structuredContent.presentationSettings.skillMode, 'ppt-master');
+    assert.equal(bundle.structuredContent.defaultTemplate.id, 'tpl_school');
+    assert.equal(bundle.structuredContent.defaultTemplate.kind, 'pptx');
+    assert.equal(bundle.structuredContent.defaultTemplate.exists, true);
 
     const exported = await client.request('tools/call', {
       name: 'save_obsidian_note',
@@ -327,7 +424,14 @@ test('Paper Pilot bundled MCP server end-to-end lifecycle', async () => {
     assert.ok(md.includes('## 高亮批注与中英对照'));
     assert.ok(md.includes('序列执行器布置能够降低装配变形。'));
     assert.ok(md.includes('## 阅读问答精选'));
+    assert.ok(md.includes('### Q2. 这篇论文的核心创新与隐含假设是什么？ (全文)'));
     assert.ok(md.indexOf('## 核心摘要') < md.indexOf('## 高亮批注与中英对照'));
+
+    const refreshedAfter = await client.callTool('app_refresh_paper', { docId });
+    assert.equal(refreshedAfter.obsidianNoteExists, true);
+    const bundleAfter = await client.callTool('get_paper_reading_bundle', { docId });
+    assert.equal(bundleAfter.obsidianNoteExists, true);
+    assert.equal(bundleAfter.lastObsidianPath, outPath);
   } finally {
     await client.close();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -342,7 +446,7 @@ test('Obsidian exports disambiguate filenames and preserve handwritten sections'
     await client.request('initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},
-      clientInfo: { name: 'paper-pilot-obsidian-test', version: '0.1.1' },
+      clientInfo: { name: 'paper-pilot-obsidian-test', version: '0.2.0' },
     });
     client.notify('notifications/initialized');
 

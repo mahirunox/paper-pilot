@@ -212,7 +212,11 @@ export function renderObsidianMarkdown(
   if (selectedQa.length > 0) {
     lines.push('## 阅读问答精选', '');
     selectedQa.forEach((item, idx) => {
-      lines.push(`### Q${idx + 1}. ${item.question || '划词提问'} (p.${item.page})`, '');
+      const kind = item.kind || (item.snipPath ? 'snip' : item.selectedText ? 'selection' : 'general');
+      const isWholePaper = kind === 'general' && item.scope !== 'page';
+      const defaultHeading = isWholePaper ? '全文提问' : kind === 'general' ? '页面提问' : '划词提问';
+      const locationTag = isWholePaper ? '全文' : `p.${item.page}`;
+      lines.push(`### Q${idx + 1}. ${item.question || defaultHeading} (${locationTag})`, '');
       if (item.selectedText) {
         lines.push(`> [!abstract] 对应原文 (p.${item.page})`);
         lines.push(formatBlockquote(item.selectedText), '');

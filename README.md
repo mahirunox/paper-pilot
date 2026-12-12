@@ -1,8 +1,8 @@
 # Paper Pilot（论文副驾驶）
 
-> **All-in-one scholarly PDF reader MCP App for Antigravity & OpenAI Codex Desktop App** — browse Zotero & local PDFs side-by-side, translate with PDF formula geometry recovery + KaTeX rendering, ask your Agent with zero copy-paste, snip complex equations visually, and synthesize structured bilingual reading notes directly into Obsidian.
+> **All-in-one scholarly PDF reader MCP App for Antigravity & OpenAI Codex Desktop App** — browse Zotero & local PDFs side-by-side, translate with PDF formula geometry recovery + KaTeX rendering, ask your Agent about selections or the whole paper with zero copy-paste, snip complex equations visually, synthesize structured bilingual reading notes into Obsidian, and hand off notes directly to `ppt-master` (or your preferred PPT skill) for group-meeting slides.
 
-**Paper Pilot（论文副驾驶）** 是一款面向全英科研文献精读的 **开放标准 MCP App 插件**，将 **Zotero 书库直读、PDF.js 同屏精读、多色高亮批注、公式友好划词翻译、划词提问联动左侧 Agent、以及一键整理核心摘要写入 Obsidian** 融为一条连贯的科研工作流，彻底告别“Zotero 读论文 ↔ 切窗口问 AI ↔ 手动搬运到 Obsidian”的割裂体验。
+**Paper Pilot（论文副驾驶）** 是一款面向全英科研文献精读的 **开放标准 MCP App 插件**，将 **Zotero 书库直读、PDF.js 同屏精读、多色高亮批注、公式友好划词翻译、划词与免划词全文提问联动 Agent、一键整理核心摘要写入 Obsidian、以及基于笔记联动 PPT Skill 生成组会汇报 PPT** 融为一条连贯的科研工作流，彻底告别“Zotero 读论文 ↔ 切窗口问 AI ↔ 手动搬运到 Obsidian ↔ 从零做组会 PPT”的割裂体验。
 
 ---
 
@@ -21,10 +21,14 @@
    - **免费快译（默认开箱即用，免 Key）**：`ipv4first` + 打开论文后台预热长连接 + 双节点竞速（带单节点 429 自动冷却）+ 自动探测环境变量与 macOS/Windows 系统代理，热连接约 **0.2–0.4s** 出译文。
    - **高性价比学术大模型 API**：内置 DeepSeek（推荐）、Google Gemini API、Ollama 本地模型与任意 OpenAI 兼容接口（SiliconFlow / OpenRouter 等），API Key 以 `0600` 权限仅存于本机且永不暴露给对话模型。
    - **「⚡ 划词即译」开关**：顶部工具栏一键切换（默认关闭，防止划词高亮时误耗付费 Token），开启后松手即自动弹出译文；气泡内常驻一键转左侧 Agent 精译按钮。
-5. **零复制划词提问 & 一键合成 Obsidian 笔记（同名防覆盖 + 手写内容保护）**
-   - 选中段落点击「问 Agent」自动携带论文标题、页码、原文与周边语境提问，Agent 回答后通过 `record_qa_answer` 回写，右侧「笔记 → 划词问答」会在提问后、打开抽屉、切换问答标签或窗口重新聚焦时自动静默同步，无需手动点刷新。
+5. **划词提问 + 免划词「问论文」& 一键合成 Obsidian 笔记（同名防覆盖 + 手写内容保护）**
+   - **划词提问与免划词全文提问双闭环**：既可以选中段落点「问 Agent」携带精准语境提问，也可以随时点击顶部工具栏 **「问论文」** 轻浮层或在 **「笔记 → 阅读问答」** 内嵌输入框里直接对整篇论文或当前页自由提问（无需划词）。Agent 回答后通过 `record_qa_answer` 自动同步回问答卡片，可随时点星标决定是否纳入 Obsidian 笔记，无需手动刷新。
    - 点击 **「AI 整理核心摘要并写入 Obsidian」**，Agent 自动在笔记开头生成结构化「核心摘要」，完整归档每处高亮的「原文 + 中文对照 + 我的批注」以及标星筛选的「阅读问答精选」，写入你的 Obsidian Vault（也支持一键免模型直接导出）。
    - **安全导出机制**：不同论文即使文件名/标题相同，导出时也会基于 `doc_id` 自动附加短 ID 去重，绝不静默覆盖他人笔记或已有手写文件；同一篇论文重复导出时，仅更新托管区块（`<!-- paper-pilot:managed:start/end -->`），完整保留你在笔记末尾手写的自定义章节。
+6. **基于阅读笔记一键联动 `ppt-master` 生成组会汇报 PPT**
+   - 在笔记抽屉点击 **「基于笔记生成组会汇报 PPT」**，自动打包已写好的 Obsidian `.md`（含你的手写思考）、高亮批注、精选问答、阅读时框选保存的高清公式/图表截图（`snipAssets`）以及原文 PDF 路径，无缝移交给已安装的 **`ppt-master`**（或你在设置中指定的其他 PPT Skill）。
+   - 支持提前在插件内浏览并保存学校/课题组常用 **`.pptx` 原生模板** 或 **`ppt-master` 模板工作区目录** 为默认预设（配一次以后自动选中，无需每次重复发给 Agent）：选用原生 `.pptx` 时支持 **套用学校原版母版填入内容（`Edit Native PPTX`）** 或 **参考风格重新设计**。
+   - 支持一键选择汇报场景（组会精读 / 5–8 分钟快讲 / 深度方法拆解）、目标页数、汇报语言，以及精准对接 `ppt-master` 的 **Default 精雕规划** 与 **Quick 快速出稿** 模式；若尚未导出过 Obsidian `.md`，既可直接基于当前高亮问答与 PDF 原文起稿，也可勾选 **「先一键写入 Obsidian 笔记再生成 PPT」** 一次走通全流程。
 
 ---
 

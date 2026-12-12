@@ -9,7 +9,11 @@ import type {
   PaperMeta,
   PaperRecord,
   PluginSettings,
+  PresentationSettings,
+  PresentationTemplatePreset,
   QaItem,
+  QaKind,
+  QaScope,
 } from './types.js';
 
 function resolveDataDir(): string {
@@ -132,7 +136,96 @@ function defaultSettings(includeVaultScan = true): PluginSettings {
       vaultDir: detectedVaults[0] || '',
       notesSubdir: 'Paper Notes',
     },
+    presentation: {
+      skillMode: 'auto',
+      customSkillName: '',
+      defaultMode: 'default',
+      defaultScenario: 'group_meeting',
+      defaultSlideRange: '10-14',
+      defaultLanguage: '中文（保留关键英文术语）',
+      defaultPptxStrategy: 'fill_native',
+      templates: [],
+      defaultTemplateId: '',
+      templateWorkspace: '',
+    },
     localFolders,
+  };
+}
+
+function normalizePresentationSettings(
+  base: PresentationSettings,
+  override?: Partial<PresentationSettings>,
+): PresentationSettings {
+  const merged: PresentationSettings = {
+    ...base,
+    ...(override || {}),
+  };
+  const rawTemplates = Array.isArray(override?.templates)
+    ? override.templates
+    : Array.isArray(base.templates)
+      ? base.templates
+      : [];
+  const seenIds = new Set<string>();
+  const templates: PresentationTemplatePreset[] = [];
+  for (const item of rawTemplates) {
+    if (!item || typeof item !== 'object') continue;
+    const rawPath = typeof item.path === 'string' ? item.path.trim() : '';
+    if (!rawPath) continue;
+    const kind =
+      item.kind === 'pptx' || item.kind === 'workspace'
+        ? item.kind
+        : /\.(pptx|potx)$/i.test(rawPath)
+          ? 'pptx'
+          : 'workspace';
+    const rawId = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `tpl_${computeDocId(rawPath).slice(0, 8)}`;
+    const id = seenIds.has(rawId) ? `${rawId}_${templates.length + 1}` : rawId;
+    seenIds.add(id);
+    const fallbackName = path.basename(rawPath).replace(/\.(pptx|potx)$/i, '') || rawPath;
+    const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : fallbackName;
+    templates.push({ id, name, path: rawPath, kind });
+  }
+
+  let defaultTemplateId = typeof merged.defaultTemplateId === 'string' ? merged.defaultTemplateId.trim() : '';
+  const legacyWorkspace = typeof merged.templateWorkspace === 'string' ? merged.templateWorkspace.trim() : '';
+
+  // Smoothly migrate legacy single templateWorkspace into the templates preset list when no templates were saved yet
+  if (templates.length === 0 && legacyWorkspace && override?.templates === undefined) {
+    const legacyId = 'tpl_legacy_workspace';
+    templates.push({
+      id: legacyId,
+      name: path.basename(legacyWorkspace) || '默认模板工作区',
+      path: legacyWorkspace,
+      kind: /\.(pptx|potx)$/i.test(legacyWorkspace) ? 'pptx' : 'workspace',
+    });
+    defaultTemplateId = legacyId;
+  }
+
+  if (defaultTemplateId && !templates.some((t) => t.id === defaultTemplateId)) {
+    defaultTemplateId = '';
+  }
+
+  const activeDefault = templates.find((t) => t.id === defaultTemplateId);
+  const templateWorkspace =
+    activeDefault?.kind === 'workspace'
+      ? activeDefault.path
+      : override?.templates !== undefined
+        ? ''
+        : legacyWorkspace;
+
+  return {
+    skillMode: merged.skillMode || 'auto',
+    customSkillName: (merged.customSkillName || '').trim(),
+    defaultMode: merged.defaultMode === 'quick' ? 'quick' : 'default',
+    defaultScenario:
+      merged.defaultScenario === 'quick_share' || merged.defaultScenario === 'deep_dive'
+        ? merged.defaultScenario
+        : 'group_meeting',
+    defaultSlideRange: (merged.defaultSlideRange || '10-14').trim() || '10-14',
+    defaultLanguage: (merged.defaultLanguage || '中文（保留关键英文术语）').trim() || '中文（保留关键英文术语）',
+    defaultPptxStrategy: merged.defaultPptxStrategy === 'style_reference' ? 'style_reference' : 'fill_native',
+    templates,
+    defaultTemplateId,
+    templateWorkspace,
   };
 }
 
@@ -160,6 +253,7 @@ export function loadSettings(): PluginSettings {
       translator: { ...defaults.translator, ...(raw.translator || {}) },
       zotero: { ...defaults.zotero, ...(raw.zotero || {}) },
       obsidian: { ...defaults.obsidian, ...(raw.obsidian || {}) },
+      presentation: normalizePresentationSettings(defaults.presentation, raw.presentation),
       localFolders:
         Array.isArray(raw.localFolders) && raw.localFolders.length > 0
           ? raw.localFolders
@@ -178,6 +272,7 @@ export function saveSettings(patch: Partial<PluginSettings>): PluginSettings {
     translator: { ...current.translator, ...(patch.translator || {}) },
     zotero: { ...current.zotero, ...(patch.zotero || {}) },
     obsidian: { ...current.obsidian, ...(patch.obsidian || {}) },
+    presentation: normalizePresentationSettings(current.presentation, patch.presentation),
     localFolders: patch.localFolders ?? current.localFolders,
   };
   writeJsonAtomic(SETTINGS_PATH, next, 0o600);
@@ -346,7 +441,9 @@ export function addQaItem(
   docId: string,
   input: {
     page: number;
-    selectedText: string;
+    kind?: QaKind;
+    scope?: QaScope;
+    selectedText?: string;
     contextSnippet?: string;
     question: string;
     answer?: string;
@@ -357,10 +454,17 @@ export function addQaItem(
   const record = loadPaperRecord(docId);
   if (!record) throw new Error(`Paper record not found for docId=${docId}`);
   const now = new Date().toISOString();
+  const selectedText = (input.selectedText || '').trim();
+  const inferredKind: QaKind =
+    input.kind || (input.snipPath ? 'snip' : selectedText ? 'selection' : 'general');
+  const scope: QaScope | undefined =
+    inferredKind === 'general' ? input.scope || 'paper' : input.scope;
   const item: QaItem = {
     id: `qa_${crypto.randomBytes(5).toString('hex')}`,
-    page: Math.max(1, Math.floor(input.page)),
-    selectedText: input.selectedText.trim(),
+    page: Math.max(1, Math.floor(input.page || 1)),
+    kind: inferredKind,
+    ...(scope ? { scope } : {}),
+    selectedText,
     contextSnippet: (input.contextSnippet || '').trim().slice(0, 1200),
     question: input.question.trim(),
     answer: (input.answer || '').trim(),

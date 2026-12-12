@@ -1,13 +1,29 @@
 import React, { useState } from 'react';
-import { Check, ExternalLink, FileDown, RefreshCw, Sparkles, Star, Trash2, X, Languages } from 'lucide-react';
+import {
+  Check,
+  ExternalLink,
+  FileDown,
+  Languages,
+  MessageSquarePlus,
+  Presentation,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { MathText } from './MathText.js';
 import { baseName } from '../pathUtils.js';
-import type { AnnotationItem, PaperRecord, QaItem } from '../types.js';
+import type { AnnotationItem, PaperRecord, QaItem, QaScope } from '../types.js';
 
 interface NotesDrawerProps {
   record: PaperRecord;
+  currentPage: number;
+  hostLabel: string;
   canMessage: boolean;
   obsidianConfigured: boolean;
+  obsidianNoteExists: boolean;
   onClose: () => void;
   onJumpToPage: (page: number) => void;
   onUpdateAnnotation: (
@@ -16,11 +32,13 @@ interface NotesDrawerProps {
   ) => Promise<void>;
   onDeleteAnnotation: (id: string) => Promise<void>;
   onTranslateAnnotation: (ann: AnnotationItem) => Promise<void>;
+  onAskGeneral: (question: string, scope: QaScope) => Promise<boolean>;
   onToggleQaMeaningful: (qa: QaItem) => Promise<void>;
   onDeleteQa: (id: string) => Promise<void>;
   onRefreshRecord: () => Promise<void>;
   onOpenQaTab: () => void;
   onSynthesizeObsidian: () => Promise<void>;
+  onOpenPresentationModal: () => void;
   onExportRawObsidian: () => Promise<void>;
   onOpenObsidianFile: (filePath: string) => void;
   onOpenSettings: () => void;
@@ -35,18 +53,23 @@ const COLOR_NAMES: Record<AnnotationItem['color'], string> = {
 
 export const NotesDrawer: React.FC<NotesDrawerProps> = ({
   record,
+  currentPage,
+  hostLabel,
   canMessage,
   obsidianConfigured,
+  obsidianNoteExists,
   onClose,
   onJumpToPage,
   onUpdateAnnotation,
   onDeleteAnnotation,
   onTranslateAnnotation,
+  onAskGeneral,
   onToggleQaMeaningful,
   onDeleteQa,
   onRefreshRecord,
   onOpenQaTab,
   onSynthesizeObsidian,
+  onOpenPresentationModal,
   onExportRawObsidian,
   onOpenObsidianFile,
   onOpenSettings,
@@ -57,8 +80,25 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
   const [draftZh, setDraftZh] = useState('');
   const [translatingId, setTranslatingId] = useState<string | null>(null);
   const [busyExport, setBusyExport] = useState(false);
+  const [inlineAskText, setInlineAskText] = useState('');
+  const [inlineAskScope, setInlineAskScope] = useState<QaScope>('paper');
+  const [sendingInlineAsk, setSendingInlineAsk] = useState(false);
 
   const meaningfulQaCount = record.qa.filter((q) => q.meaningful).length;
+
+  const submitInlineAsk = async () => {
+    const trimmed = inlineAskText.trim();
+    if (!trimmed || !canMessage || sendingInlineAsk) return;
+    setSendingInlineAsk(true);
+    try {
+      const sent = await onAskGeneral(trimmed, inlineAskScope);
+      if (sent) {
+        setInlineAskText('');
+      }
+    } finally {
+      setSendingInlineAsk(false);
+    }
+  };
 
   const startEdit = (ann: AnnotationItem) => {
     setEditingId(ann.id);
@@ -109,7 +149,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
                 onOpenQaTab();
               }}
             >
-              划词问答 ({record.qa.length})
+              阅读问答 ({record.qa.length})
             </button>
           </div>
         </div>
@@ -210,66 +250,136 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
 
           {subtab === 'qa' && (
             <>
+              <div className="pl-qa-inline-composer">
+                <div className="pl-qa-inline-head">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600 }}>
+                    <MessageSquarePlus size={13} /> 自由提问（无需划词）
+                  </span>
+                  <div className="pl-tabs" style={{ padding: 2 }}>
+                    <button
+                      type="button"
+                      className={`pl-tab ${inlineAskScope === 'paper' ? 'pl-tab-active' : ''}`}
+                      style={{ height: 22, padding: '0 8px', fontSize: 11 }}
+                      disabled={sendingInlineAsk}
+                      onClick={() => setInlineAskScope('paper')}
+                    >
+                      全文
+                    </button>
+                    <button
+                      type="button"
+                      className={`pl-tab ${inlineAskScope === 'page' ? 'pl-tab-active' : ''}`}
+                      style={{ height: 22, padding: '0 8px', fontSize: 11 }}
+                      disabled={sendingInlineAsk}
+                      onClick={() => setInlineAskScope('page')}
+                    >
+                      当前页 p.{currentPage}
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  className="pl-textarea"
+                  style={{ minHeight: 54, background: 'var(--bg-primary)' }}
+                  disabled={!canMessage || sendingInlineAsk}
+                  value={inlineAskText}
+                  onChange={(e) => setInlineAskText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      void submitInlineAsk();
+                    }
+                  }}
+                  placeholder={
+                    canMessage
+                      ? '问整篇论文或当前页的任意问题，回答将自动同步到这里并可勾选入笔记…（Cmd/Ctrl+Enter）'
+                      : '请在对话侧边栏中打开以联动 Agent'
+                  }
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <span className="pl-field-hint">默认标星纳入笔记，可随时点击右侧星标取消</span>
+                  <button
+                    type="button"
+                    className="pl-btn pl-btn-primary"
+                    style={{ height: 26, padding: '0 10px', fontSize: 11.5 }}
+                    disabled={!canMessage || sendingInlineAsk || !inlineAskText.trim()}
+                    onClick={() => void submitInlineAsk()}
+                  >
+                    <Send size={11} /> {sendingInlineAsk ? '发送中...' : `发给 ${hostLabel}`}
+                  </button>
+                </div>
+              </div>
+
               <div className="pl-info-banner" style={{ fontSize: 11.5 }}>
-                标星的问答会在整理 Obsidian 笔记时被纳入「阅读问答精选」，并参与生成开头的「核心摘要」。
+                标星的问答会在整理 Obsidian 笔记时被纳入「阅读问答精选」，并参与生成开头的「核心摘要」与汇报 PPT。
               </div>
               {record.qa.length === 0 ? (
                 <div className="pl-empty">
-                  阅读中选中文本点「问 Agent」或使用「框选公式」提问，有价值的问题会自动沉淀在这里。
+                  可在上方直接针对全文提问，或在阅读中点击顶部「问论文」、划词「问 Agent」与「框选公式」，有价值的问答都会沉淀在这里。
                 </div>
               ) : (
-                record.qa.map((item) => (
-                  <div
-                    key={item.id}
-                    className="pl-note-card"
-                    style={{
-                      borderLeftColor: item.meaningful ? 'var(--accent)' : 'var(--border-primary)',
-                      opacity: item.meaningful ? 1 : 0.65,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <button
-                        className="pl-chip"
-                        onClick={() => {
-                          onJumpToPage(item.page);
-                          onClose();
-                        }}
-                      >
-                        p.{item.page}
-                      </button>
-                      <div style={{ display: 'flex', gap: 4 }}>
+                record.qa.map((item) => {
+                  const kind = item.kind || (item.snipPath ? 'snip' : item.selectedText ? 'selection' : 'general');
+                  const isWholePaper = kind === 'general' && item.scope !== 'page';
+                  const chipLabel = isWholePaper
+                    ? '全文提问'
+                    : kind === 'general'
+                      ? `p.${item.page} · 页面提问`
+                      : kind === 'snip'
+                        ? `p.${item.page} · 公式/图表`
+                        : `p.${item.page} · 划词`;
+                  return (
+                    <div
+                      key={item.id}
+                      className="pl-note-card"
+                      style={{
+                        borderLeftColor: item.meaningful ? 'var(--accent)' : 'var(--border-primary)',
+                        opacity: item.meaningful ? 1 : 0.65,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <button
-                          className={`pl-btn ${item.meaningful ? 'pl-btn-active' : ''}`}
-                          style={{ height: 22, fontSize: 11 }}
-                          title="切换是否纳入 Obsidian 笔记"
-                          onClick={() => onToggleQaMeaningful(item)}
+                          className="pl-chip"
+                          title={isWholePaper ? `提问时阅读至第 ${item.page} 页，点击跳转` : `跳转至第 ${item.page} 页`}
+                          onClick={() => {
+                            onJumpToPage(item.page);
+                            onClose();
+                          }}
                         >
-                          <Star size={12} fill={item.meaningful ? 'currentColor' : 'none'} />
-                          {item.meaningful ? '纳入笔记' : '已忽略'}
+                          {chipLabel}
                         </button>
-                        <button
-                          className="pl-btn pl-btn-icon"
-                          style={{ height: 22, width: 22 }}
-                          onClick={() => onDeleteQa(item.id)}
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            className={`pl-btn ${item.meaningful ? 'pl-btn-active' : ''}`}
+                            style={{ height: 22, fontSize: 11 }}
+                            title="切换是否纳入 Obsidian 笔记"
+                            onClick={() => onToggleQaMeaningful(item)}
+                          >
+                            <Star size={12} fill={item.meaningful ? 'currentColor' : 'none'} />
+                            {item.meaningful ? '纳入笔记' : '已忽略'}
+                          </button>
+                          <button
+                            className="pl-btn pl-btn-icon"
+                            style={{ height: 22, width: 22 }}
+                            onClick={() => onDeleteQa(item.id)}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
                       </div>
+                      <div style={{ fontWeight: 600, fontSize: 12.5 }}>Q: {item.question}</div>
+                      {item.selectedText && <div className="pl-note-quote">{item.selectedText}</div>}
+                      {item.snipPath && (
+                        <div className="pl-field-hint">已附带公式/图表截图</div>
+                      )}
+                      {item.answer ? (
+                        <MathText text={item.answer} className="pl-note-zh" />
+                      ) : (
+                        <div className="pl-field-hint">
+                          答案保存在左侧对话流中；等待 Agent 同步，或在点击「AI 整理到 Obsidian」时自动提炼补全。
+                        </div>
+                      )}
                     </div>
-                    <div style={{ fontWeight: 600, fontSize: 12.5 }}>Q: {item.question}</div>
-                    {item.selectedText && <div className="pl-note-quote">{item.selectedText}</div>}
-                    {item.snipPath && (
-                      <div className="pl-field-hint">已附带公式/图表截图</div>
-                    )}
-                    {item.answer ? (
-                      <MathText text={item.answer} className="pl-note-zh" />
-                    ) : (
-                      <div className="pl-field-hint">
-                        答案保存在左侧对话流中；点击「AI 整理到 Obsidian」时会自动提炼补全。
-                      </div>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               )}
             </>
           )}
@@ -285,7 +395,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             </div>
           )}
 
-          {record.lastObsidianPath && (
+          {record.lastObsidianPath && obsidianNoteExists && (
             <button
               className="pl-btn pl-btn-outline"
               style={{ justifyContent: 'space-between', width: '100%' }}
@@ -313,6 +423,20 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             }}
           >
             <Sparkles size={14} /> AI 整理核心摘要并写入 Obsidian
+          </button>
+
+          <button
+            className="pl-btn pl-btn-ppt"
+            style={{ width: '100%', height: 32 }}
+            disabled={!canMessage || busyExport}
+            title={
+              canMessage
+                ? '基于已写好的 Obsidian 笔记（或当前高亮问答与 PDF）联动 ppt-master 等 Skill 生成组会汇报 PPT'
+                : '请在对话侧边栏中打开以联动 Agent'
+            }
+            onClick={onOpenPresentationModal}
+          >
+            <Presentation size={14} /> 基于笔记生成组会汇报 PPT
           </button>
 
           <button

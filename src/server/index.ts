@@ -15,6 +15,9 @@ import {
 import { z } from 'zod';
 import {
   browseLocalDirectory,
+  browseTemplateDirectory,
+  expandUserPath,
+  inspectTemplatePath,
   openLocalPdf,
   readPdfChunkByDocId,
   searchLocalPdfs,
@@ -89,7 +92,7 @@ function errResult(message: string) {
 const server = new McpServer(
   {
     name: 'paper-pilot',
-    version: '0.1.1',
+    version: '0.2.0',
   },
   {
     capabilities: {
@@ -204,6 +207,7 @@ registerAppTool(
       return okResult(summaryLine, {
         mode: 'reader',
         record,
+        obsidianNoteExists: Boolean(record?.lastObsidianPath && fs.existsSync(record.lastObsidianPath)),
         initialPage: args.page || record?.lastPage || 1,
         recent,
         settings,
@@ -285,13 +289,37 @@ server.registerTool(
       return errResult(`未找到 docId=${docId} 对应的论文阅读记录。`);
     }
     const settings = getPublicSettings();
+    const obsidianNoteExists = Boolean(record.lastObsidianPath && fs.existsSync(record.lastObsidianPath));
+    const snipAssets = record.qa
+      .filter((item) => item.snipPath && fs.existsSync(item.snipPath))
+      .map((item) => ({
+        qaId: item.id,
+        page: item.page,
+        question: item.question,
+        snipPath: item.snipPath!,
+        meaningful: item.meaningful,
+      }));
+    const defaultTemplateRaw = settings.presentation.templates.find(
+      (t) => t.id === settings.presentation.defaultTemplateId,
+    );
+    const defaultTemplate = defaultTemplateRaw
+      ? {
+          ...defaultTemplateRaw,
+          resolvedPath: expandUserPath(defaultTemplateRaw.path),
+          exists: fs.existsSync(expandUserPath(defaultTemplateRaw.path)),
+        }
+      : null;
     const bundle = {
       meta: record.meta,
       annotations: record.annotations,
       qa: record.qa,
       summaryDraft: record.summaryDraft,
       lastObsidianPath: record.lastObsidianPath,
+      obsidianNoteExists,
+      snipAssets,
       obsidianSettings: settings.obsidian,
+      presentationSettings: settings.presentation,
+      defaultTemplate,
       detectedObsidianVaults: detectObsidianVaults(),
     };
     return okResult(JSON.stringify(bundle, null, 2), bundle);
@@ -308,6 +336,8 @@ server.registerTool(
       docId: z.string().describe('Paper docId.'),
       qaId: z.string().optional().describe('Existing Q&A item ID to update. If omitted, creates a new Q&A entry.'),
       page: z.number().int().min(1).optional().describe('Page number (used when creating a new Q&A item).'),
+      kind: z.enum(['selection', 'snip', 'general']).optional().describe('Question origin when creating a new Q&A item.'),
+      scope: z.enum(['paper', 'page']).optional().describe('Scope for general paper questions (paper = whole paper, page = current page).'),
       selectedText: z.string().optional().describe('Original quoted passage (used when creating a new Q&A item).'),
       question: z.string().optional().describe('User question (used when creating or refining a Q&A item).'),
       answer: z.string().describe('Concise, rigorous answer (Markdown & LaTeX supported).'),
@@ -316,6 +346,7 @@ server.registerTool(
   },
   async (args) => {
     try {
+      const hasSelected = Boolean(args.selectedText && args.selectedText.trim());
       const item = args.qaId
         ? updateQaItem(args.docId, args.qaId, {
             answer: args.answer,
@@ -324,6 +355,8 @@ server.registerTool(
           })
         : addQaItem(args.docId, {
             page: args.page || 1,
+            kind: args.kind || (hasSelected ? 'selection' : 'general'),
+            scope: args.scope || (hasSelected ? undefined : args.page ? 'page' : 'paper'),
             selectedText: args.selectedText || '',
             question: args.question || '阅读提问',
             answer: args.answer,
@@ -390,6 +423,7 @@ registerAppTool(
       recent,
       detectedVaults,
       record,
+      obsidianNoteExists: Boolean(record?.lastObsidianPath && fs.existsSync(record.lastObsidianPath)),
     });
   },
 );
@@ -445,6 +479,31 @@ registerAppTool(
 
 registerAppTool(
   server,
+  'app_browse_templates',
+  {
+    description: 'Browse local directories for PPT templates (.pptx/.potx files or ppt-master template workspace directories) or inspect a specific path.',
+    inputSchema: {
+      dirPath: z.string().optional(),
+      inspectPath: z.string().optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async (args) => {
+    try {
+      if (args.inspectPath && args.inspectPath.trim()) {
+        const inspected = inspectTemplatePath(args.inspectPath);
+        return okResult(inspected.resolvedPath || 'inspected', { ok: true, mode: 'inspect', inspected });
+      }
+      const res = browseTemplateDirectory(args.dirPath);
+      return okResult(`template entries: ${res.entries.length}`, { ok: true, mode: 'browse', ...res });
+    } catch (err) {
+      return errResult(err instanceof Error ? err.message : String(err));
+    }
+  },
+);
+
+registerAppTool(
+  server,
   'app_open_paper',
   {
     description: 'Open a Zotero or local PDF file and return its persistent reading record.',
@@ -483,6 +542,7 @@ registerAppTool(
       return okResult(`opened ${record.meta.docId}`, {
         ok: true,
         record,
+        obsidianNoteExists: Boolean(record.lastObsidianPath && fs.existsSync(record.lastObsidianPath)),
         recent: listRecentPapers(20),
       });
     } catch (err) {
@@ -666,11 +726,13 @@ registerAppTool(
   server,
   'app_add_qa',
   {
-    description: 'Log a select-to-ask question asked to the Agent during reading.',
+    description: 'Log a reading Q&A question (selection, formula snip, or general paper question) asked to the Agent during reading.',
     inputSchema: {
       docId: z.string(),
       page: z.number().int().min(1),
-      selectedText: z.string(),
+      kind: z.enum(['selection', 'snip', 'general']).optional(),
+      scope: z.enum(['paper', 'page']).optional(),
+      selectedText: z.string().optional().default(''),
       contextSnippet: z.string().optional(),
       question: z.string(),
       answer: z.string().optional(),
@@ -743,7 +805,11 @@ registerAppTool(
   async (args) => {
     const record = loadPaperRecord(args.docId);
     if (!record) return errResult('Paper record not found');
-    return okResult('refreshed', { ok: true, record });
+    return okResult('refreshed', {
+      ok: true,
+      record,
+      obsidianNoteExists: Boolean(record.lastObsidianPath && fs.existsSync(record.lastObsidianPath)),
+    });
   },
 );
 
@@ -824,6 +890,29 @@ registerAppTool(
           notesSubdir: z.string().optional(),
         })
         .optional(),
+      presentation: z
+        .object({
+          skillMode: z.enum(['auto', 'ppt-master', 'custom']).optional(),
+          customSkillName: z.string().optional(),
+          defaultMode: z.enum(['default', 'quick']).optional(),
+          defaultScenario: z.enum(['group_meeting', 'quick_share', 'deep_dive']).optional(),
+          defaultSlideRange: z.string().optional(),
+          defaultLanguage: z.string().optional(),
+          defaultPptxStrategy: z.enum(['fill_native', 'style_reference']).optional(),
+          templates: z
+            .array(
+              z.object({
+                id: z.string(),
+                name: z.string(),
+                path: z.string(),
+                kind: z.enum(['pptx', 'workspace']),
+              }),
+            )
+            .optional(),
+          defaultTemplateId: z.string().optional(),
+          templateWorkspace: z.string().optional(),
+        })
+        .optional(),
       localFolders: z.array(z.string()).optional(),
     },
     _meta: APP_ONLY_META,
@@ -852,6 +941,13 @@ registerAppTool(
           vaultDir: args.obsidian.vaultDir ?? current.obsidian.vaultDir,
           notesSubdir: args.obsidian.notesSubdir ?? current.obsidian.notesSubdir,
         };
+      }
+      if (args.presentation) {
+        const pPatch: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(args.presentation)) {
+          if (v !== undefined) pPatch[k] = v;
+        }
+        patch.presentation = pPatch;
       }
       if (args.localFolders !== undefined) {
         patch.localFolders = args.localFolders;

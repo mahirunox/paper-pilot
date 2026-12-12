@@ -89,7 +89,9 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  gap: 6px;
   min-height: 44px;
   padding: 6px 10px;
   background: var(--bg-primary);
@@ -817,4 +819,316 @@ button:disabled {
   height: 100%;
   background: var(--accent);
   transition: width 150ms ease;
+}
+
+/* Free-form Ask Paper Popover (below top toolbar, keeps PDF visible) */
+.pl-ask-popover {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  width: min(410px, calc(100% - 24px));
+  background: var(--bg-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: 11px;
+  box-shadow: var(--shadow-lg);
+  z-index: 42;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.pl-ask-popover-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pl-ask-scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pl-ask-paper-tag {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+  text-align: right;
+}
+
+.pl-ask-popover-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Inline Ask Composer inside NotesDrawer Q&A tab */
+.pl-qa-inline-composer {
+  border: 1px solid var(--border-primary);
+  border-radius: 9px;
+  padding: 8px 9px;
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pl-qa-inline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* PPT CTA button & Presentation Modal widgets */
+.pl-btn-ppt {
+  border: 1px solid rgba(46, 91, 255, 0.32);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.pl-btn-ppt:hover:not(:disabled) {
+  background: rgba(46, 91, 255, 0.18);
+  border-color: var(--accent);
+}
+
+.pl-warn-banner {
+  background: rgba(245, 158, 11, 0.11);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  color: #92400e;
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+[data-theme='dark'] .pl-warn-banner,
+.dark .pl-warn-banner {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.36);
+  color: #fcd34d;
+}
+
+.pl-option-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.pl-option-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pl-option-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pl-option-card {
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-primary);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.pl-option-card:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.pl-option-card-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pl-option-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.pl-option-card-desc {
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: var(--text-secondary);
+}
+
+.pl-ppt-skill-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-secondary);
+  background: var(--bg-secondary);
+}
+
+.pl-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.pl-check-row input[type='checkbox'] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+/* PPT Template Presets & Local Browser Picker */
+.pl-tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pl-tpl-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-primary);
+  background: var(--bg-secondary);
+}
+
+.pl-tpl-item-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.pl-tpl-item-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.pl-tpl-item-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.pl-tpl-item-path {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pl-tpl-picker {
+  border: 1px solid var(--border-primary);
+  border-radius: 9px;
+  padding: 9px 10px;
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pl-tpl-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pl-tpl-browser-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-secondary);
+}
+
+.pl-tpl-dir-path {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.pl-tpl-browser-list {
+  max-height: 156px;
+  overflow-y: auto;
+  border: 1px solid var(--border-secondary);
+  border-radius: 7px;
+  background: var(--bg-primary);
+  display: flex;
+  flex-direction: column;
+}
+
+.pl-tpl-browser-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--border-secondary);
+}
+
+.pl-tpl-browser-row:last-child {
+  border-bottom: none;
+}
+
+.pl-tpl-browser-row:hover {
+  background: var(--bg-secondary);
+}
+
+.pl-tpl-browser-row-selected {
+  background: var(--accent-soft);
+}
+
+.pl-tpl-browser-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 2px;
+  text-align: left;
+  font-size: 12px;
+}
+
+.pl-tpl-browser-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .pl-option-grid-3 {
+    grid-template-columns: 1fr;
+  }
 }

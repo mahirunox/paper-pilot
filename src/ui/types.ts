@@ -6,11 +6,23 @@ export type {
   PaperMeta,
   PaperRecord,
   PaperSource,
+  PresentationGenerateMode,
+  PresentationPptxStrategy,
+  PresentationScenario,
+  PresentationSettings,
+  PresentationSkillMode,
+  PresentationTemplateKind,
+  PresentationTemplatePreset,
   QaItem,
+  QaKind,
+  QaScope,
+  TemplateDirEntry,
   TranslatorProvider,
   ZoteroCollection,
   ZoteroPaperSummary,
 } from '../server/types.js';
+
+import type { PresentationSettings } from '../server/types.js';
 
 export interface PublicSettings {
   translator: {
@@ -31,6 +43,7 @@ export interface PublicSettings {
     vaultDir: string;
     notesSubdir: string;
   };
+  presentation: PresentationSettings;
   localFolders: string[];
 }
 

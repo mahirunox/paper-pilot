@@ -1,12 +1,25 @@
 import React, { useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, FileSpreadsheet, FolderCheck, Plus, Star, Trash2, X } from 'lucide-react';
 import { baseName } from '../pathUtils.js';
-import type { PublicSettings, TranslatorProvider, TranslatorStatus } from '../types.js';
+import { TemplatePicker } from './TemplatePicker.js';
+import type {
+  PresentationGenerateMode,
+  PresentationPptxStrategy,
+  PresentationSkillMode,
+  PresentationTemplatePreset,
+  PublicSettings,
+  TranslatorProvider,
+  TranslatorStatus,
+} from '../types.js';
 
 interface SettingsModalProps {
   settings: PublicSettings;
   translatorStatus: TranslatorStatus | null;
   detectedVaults: string[];
+  callServer: <T = Record<string, unknown>>(
+    name: string,
+    args?: Record<string, unknown>,
+  ) => Promise<T>;
   onSave: (patch: Record<string, unknown>) => Promise<void>;
   onClose: () => void;
 }
@@ -15,6 +28,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   translatorStatus,
   detectedVaults,
+  callServer,
   onSave,
   onClose,
 }) => {
@@ -33,6 +47,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [linkedBase, setLinkedBase] = useState(settings.zotero.linkedAttachmentBaseDir || '');
   const [vaultDir, setVaultDir] = useState(settings.obsidian.vaultDir || '');
   const [notesSubdir, setNotesSubdir] = useState(settings.obsidian.notesSubdir || 'Paper Notes');
+  const [pptSkillMode, setPptSkillMode] = useState<PresentationSkillMode>(
+    settings.presentation?.skillMode || 'auto',
+  );
+  const [pptCustomSkillName, setPptCustomSkillName] = useState(
+    settings.presentation?.customSkillName || '',
+  );
+  const [pptDefaultMode, setPptDefaultMode] = useState<PresentationGenerateMode>(
+    settings.presentation?.defaultMode || 'default',
+  );
+  const [pptDefaultSlideRange, setPptDefaultSlideRange] = useState(
+    settings.presentation?.defaultSlideRange || '10-14',
+  );
+  const [pptDefaultPptxStrategy, setPptDefaultPptxStrategy] = useState<PresentationPptxStrategy>(
+    settings.presentation?.defaultPptxStrategy || 'fill_native',
+  );
+  const [pptTemplates, setPptTemplates] = useState<PresentationTemplatePreset[]>(
+    settings.presentation?.templates || [],
+  );
+  const [pptDefaultTemplateId, setPptDefaultTemplateId] = useState(
+    settings.presentation?.defaultTemplateId || '',
+  );
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const handleProviderChange = (next: TranslatorProvider) => {
@@ -69,6 +105,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         obsidian: {
           vaultDir: vaultDir.trim(),
           notesSubdir: notesSubdir.trim(),
+        },
+        presentation: {
+          skillMode: pptSkillMode,
+          customSkillName: pptCustomSkillName.trim(),
+          defaultMode: pptDefaultMode,
+          defaultSlideRange: pptDefaultSlideRange,
+          defaultPptxStrategy: pptDefaultPptxStrategy,
+          templates: pptTemplates,
+          defaultTemplateId: pptDefaultTemplateId,
         },
       });
       onClose();
@@ -297,6 +342,174 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onChange={(e) => setNotesSubdir(e.target.value)}
               placeholder="Paper Notes（留空则直接写入 Vault 根目录）"
             />
+          </div>
+
+          <hr style={{ border: 0, borderTop: '1px solid var(--border-secondary)', margin: 0 }} />
+
+          <div className="pl-field">
+            <label className="pl-field-label">组会 PPT 联动 Skill</label>
+            <select
+              className="pl-select"
+              value={pptSkillMode}
+              onChange={(e) => setPptSkillMode(e.target.value as PresentationSkillMode)}
+            >
+              <option value="auto">自动检测已安装 PPT Skill（优先 ppt-master，默认）</option>
+              <option value="ppt-master">固定使用 ppt-master Skill</option>
+              <option value="custom">自定义 PPT Skill 名称</option>
+            </select>
+            <div className="pl-field-hint">
+              装有 ppt-master 等制作演示文稿的 Skill 时，可直接基于 Obsidian 笔记与框选图表制作组会 PPT。
+            </div>
+          </div>
+
+          {pptSkillMode === 'custom' && (
+            <div className="pl-field">
+              <label className="pl-field-label">自定义 PPT Skill 名称</label>
+              <input
+                className="pl-input"
+                value={pptCustomSkillName}
+                onChange={(e) => setPptCustomSkillName(e.target.value)}
+                placeholder="例如：pptx、slidev、marp、beamer"
+              />
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div className="pl-field">
+              <label className="pl-field-label">默认 PPT 生成模式</label>
+              <select
+                className="pl-select"
+                value={pptDefaultMode}
+                onChange={(e) => setPptDefaultMode(e.target.value as PresentationGenerateMode)}
+              >
+                <option value="default">精雕规划（Default）</option>
+                <option value="quick">快速出稿（Quick）</option>
+              </select>
+            </div>
+            <div className="pl-field">
+              <label className="pl-field-label">默认目标页数</label>
+              <select
+                className="pl-select"
+                value={pptDefaultSlideRange}
+                onChange={(e) => setPptDefaultSlideRange(e.target.value)}
+              >
+                <option value="6-8">6-8 页</option>
+                <option value="8-10">8-10 页</option>
+                <option value="10-14">10-14 页（推荐）</option>
+                <option value="15-20">15-20 页</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="pl-field">
+            <label className="pl-field-label">原生 .pptx 模板默认套用方式</label>
+            <select
+              className="pl-select"
+              value={pptDefaultPptxStrategy}
+              onChange={(e) => setPptDefaultPptxStrategy(e.target.value as PresentationPptxStrategy)}
+            >
+              <option value="fill_native">套用原生模板填入（保留学校原版母版与页面设计，推荐）</option>
+              <option value="style_reference">仅参考模板视觉风格重新设计每一页</option>
+            </select>
+          </div>
+
+          <div className="pl-field">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <label className="pl-field-label">常用 PPT 模板预设（学校 .pptx 或模板工作区）</label>
+              <button
+                type="button"
+                className="pl-btn pl-btn-outline"
+                style={{ height: 22, fontSize: 11 }}
+                onClick={() => setShowTemplatePicker((v) => !v)}
+              >
+                <Plus size={11} /> {showTemplatePicker ? '收起添加' : '浏览添加模板'}
+              </button>
+            </div>
+            <div className="pl-field-hint">
+              提前把学校或课题组常用的 .pptx 模板保存在这里并设为默认，以后每次生成组会 PPT 自动选用，无需重复发给 Agent。
+            </div>
+
+            {pptTemplates.length > 0 && (
+              <div className="pl-tpl-list" style={{ marginTop: 4 }}>
+                {pptTemplates.map((tpl) => {
+                  const isDefault = pptDefaultTemplateId === tpl.id;
+                  return (
+                    <div
+                      key={tpl.id}
+                      className={`pl-tpl-item ${isDefault ? 'pl-tpl-item-active' : ''}`}
+                    >
+                      <div className="pl-tpl-item-main">
+                        <span className="pl-tpl-item-title">
+                          {tpl.kind === 'pptx' ? (
+                            <FileSpreadsheet size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          ) : (
+                            <FolderCheck size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          )}
+                          <span>{tpl.name}</span>
+                          <span className="pl-tag">
+                            {tpl.kind === 'pptx' ? '.pptx 原生' : '模板工作区'}
+                          </span>
+                        </span>
+                        <span className="pl-tpl-item-path" title={tpl.path}>
+                          {tpl.path}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className={`pl-btn ${isDefault ? 'pl-btn-active' : ''}`}
+                          style={{ height: 22, fontSize: 11 }}
+                          title={isDefault ? '点击取消默认模板' : '设为默认模板'}
+                          onClick={() => setPptDefaultTemplateId(isDefault ? '' : tpl.id)}
+                        >
+                          <Star size={11} fill={isDefault ? 'currentColor' : 'none'} />
+                          {isDefault ? '默认' : '设默认'}
+                        </button>
+                        <button
+                          type="button"
+                          className="pl-btn pl-btn-icon"
+                          style={{ height: 22, width: 22 }}
+                          title="删除模板预设"
+                          onClick={() => {
+                            setPptTemplates((prev) => prev.filter((item) => item.id !== tpl.id));
+                            if (pptDefaultTemplateId === tpl.id) {
+                              setPptDefaultTemplateId('');
+                            }
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {showTemplatePicker && (
+              <div style={{ marginTop: 4 }}>
+                <TemplatePicker
+                  callServer={callServer}
+                  defaultCheckedAsDefault={pptTemplates.length === 0 || !pptDefaultTemplateId}
+                  onAddTemplate={async (preset, setAsDefault) => {
+                    const existing = pptTemplates.find((item) => item.path === preset.path);
+                    const id = existing
+                      ? existing.id
+                      : `tpl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+                    setPptTemplates((prev) =>
+                      existing
+                        ? prev.map((item) => (item.id === id ? { ...preset, id } : item))
+                        : [...prev, { ...preset, id }],
+                    );
+                    if (setAsDefault) {
+                      setPptDefaultTemplateId(id);
+                    }
+                    setShowTemplatePicker(false);
+                  }}
+                  onCancel={() => setShowTemplatePicker(false)}
+                />
+              </div>
+            )}
           </div>
         </div>
 

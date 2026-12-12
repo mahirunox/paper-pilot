@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { computeDocId, loadPaperRecord, upsertPaperMeta } from './store.js';
-import type { LocalDirEntry, PaperMeta, PaperRecord } from './types.js';
+import type { LocalDirEntry, PaperMeta, PaperRecord, PresentationTemplateKind, TemplateDirEntry } from './types.js';
 
 const IGNORED_DIRS = new Set([
   'node_modules',
@@ -82,6 +82,177 @@ export function browseLocalDirectory(dirPath?: string): {
     currentDir: target,
     parentDir: parent !== target ? parent : null,
     entries,
+  };
+}
+
+function isPptMasterWorkspaceDir(dirPath: string): boolean {
+  try {
+    const templatesDir = path.join(dirPath, 'templates');
+    return fs.existsSync(templatesDir) && fs.statSync(templatesDir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+export function isTemplateFileName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.endsWith('.pptx') || lower.endsWith('.potx');
+}
+
+export function browseTemplateDirectory(dirPath?: string): {
+  currentDir: string;
+  parentDir: string | null;
+  currentIsTemplateWorkspace: boolean;
+  quickRoots: Array<{ label: string; path: string }>;
+  entries: TemplateDirEntry[];
+} {
+  const home = os.homedir();
+  const quickCandidates: Array<{ label: string; path: string }> = [
+    { label: '桌面', path: path.join(home, 'Desktop') },
+    { label: '下载', path: path.join(home, 'Downloads') },
+    { label: '文稿', path: path.join(home, 'Documents') },
+    { label: '主目录', path: home },
+  ];
+  const quickRoots = quickCandidates.filter((item) => {
+    try {
+      return fs.existsSync(item.path) && fs.statSync(item.path).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+
+  const fallbackDir =
+    quickRoots.find((item) => item.label === '文稿')?.path ||
+    quickRoots[0]?.path ||
+    home;
+  const target = expandUserPath(dirPath || fallbackDir);
+  if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) {
+    throw new Error(`目录不存在或不可访问：${target}`);
+  }
+
+  const entries: TemplateDirEntry[] = [];
+  for (const dirent of fs.readdirSync(target, { withFileTypes: true })) {
+    if (dirent.name.startsWith('.')) continue;
+    const fullPath = path.join(target, dirent.name);
+    if (dirent.isDirectory()) {
+      if (IGNORED_DIRS.has(dirent.name)) continue;
+      let mtimeMs = 0;
+      try {
+        mtimeMs = fs.statSync(fullPath).mtimeMs;
+      } catch {
+        continue;
+      }
+      entries.push({
+        name: dirent.name,
+        path: fullPath,
+        isDir: true,
+        sizeBytes: 0,
+        mtimeMs,
+        isTemplateWorkspace: isPptMasterWorkspaceDir(fullPath),
+      });
+    } else if (dirent.isFile() && isTemplateFileName(dirent.name)) {
+      try {
+        const stat = fs.statSync(fullPath);
+        entries.push({
+          name: dirent.name,
+          path: fullPath,
+          isDir: false,
+          sizeBytes: stat.size,
+          mtimeMs: stat.mtimeMs,
+        });
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  entries.sort((a, b) => {
+    if (Boolean(a.isTemplateWorkspace) !== Boolean(b.isTemplateWorkspace)) {
+      return a.isTemplateWorkspace ? -1 : 1;
+    }
+    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+    return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  });
+
+  const parent = path.dirname(target);
+  return {
+    currentDir: target,
+    parentDir: parent !== target ? parent : null,
+    currentIsTemplateWorkspace: isPptMasterWorkspaceDir(target),
+    quickRoots,
+    entries,
+  };
+}
+
+export function inspectTemplatePath(rawPath: string): {
+  resolvedPath: string;
+  exists: boolean;
+  kind: PresentationTemplateKind;
+  isTemplateWorkspace: boolean;
+  suggestedName: string;
+  error?: string;
+} {
+  const trimmed = rawPath.trim();
+  if (!trimmed) {
+    return {
+      resolvedPath: '',
+      exists: false,
+      kind: 'pptx',
+      isTemplateWorkspace: false,
+      suggestedName: '',
+      error: '请输入或选择模板路径',
+    };
+  }
+  const resolvedPath = expandUserPath(trimmed);
+  if (!fs.existsSync(resolvedPath)) {
+    const inferredKind: PresentationTemplateKind = isTemplateFileName(resolvedPath)
+      ? 'pptx'
+      : 'workspace';
+    return {
+      resolvedPath,
+      exists: false,
+      kind: inferredKind,
+      isTemplateWorkspace: false,
+      suggestedName: path.basename(resolvedPath).replace(/\.(pptx|potx)$/i, ''),
+      error: `路径不存在：${resolvedPath}`,
+    };
+  }
+  const stat = fs.statSync(resolvedPath);
+  if (stat.isFile()) {
+    if (!isTemplateFileName(resolvedPath)) {
+      return {
+        resolvedPath,
+        exists: true,
+        kind: 'pptx',
+        isTemplateWorkspace: false,
+        suggestedName: path.basename(resolvedPath),
+        error: '目前仅支持选择 .pptx / .potx 模板文件，或 ppt-master 模板工作区目录',
+      };
+    }
+    return {
+      resolvedPath,
+      exists: true,
+      kind: 'pptx',
+      isTemplateWorkspace: false,
+      suggestedName: path.basename(resolvedPath).replace(/\.(pptx|potx)$/i, ''),
+    };
+  }
+  if (stat.isDirectory()) {
+    return {
+      resolvedPath,
+      exists: true,
+      kind: 'workspace',
+      isTemplateWorkspace: isPptMasterWorkspaceDir(resolvedPath),
+      suggestedName: path.basename(resolvedPath),
+    };
+  }
+  return {
+    resolvedPath,
+    exists: false,
+    kind: 'pptx',
+    isTemplateWorkspace: false,
+    suggestedName: path.basename(resolvedPath),
+    error: '路径既不是有效文件也不是目录',
   };
 }
 

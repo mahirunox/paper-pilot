@@ -65,7 +65,7 @@ test('Antigravity installation copies the built App to a custom target', () => {
     for (const name of ['plugin.json', 'mcp_config.json', 'dist/server.mjs', 'dist/index.html', 'skills/paper-pilot/SKILL.md']) {
       assert.deepEqual(read(name), fs.readFileSync(path.join(ROOT, name)));
     }
-    assert.equal(JSON.parse(read('plugin.json')).version, '0.1.1');
+    assert.equal(JSON.parse(read('plugin.json')).version, '0.2.0');
     assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
   });
 });
@@ -84,7 +84,7 @@ test('Codex marketplace installs twice and removes cleanly from a temporary home
     const legacyDir = path.join(codexHome, 'plugins', 'paper-pilot');
     const marketplaceDir = path.join(codexHome, 'local-marketplaces', 'paperpilot-local');
     const pluginDir = path.join(marketplaceDir, 'plugins', 'paper-pilot');
-    const cacheDir = path.join(codexHome, 'plugins', 'cache', 'paperpilot-local', 'paper-pilot', '0.1.1');
+    const cacheDir = path.join(codexHome, 'plugins', 'cache', 'paperpilot-local', 'paper-pilot', '0.2.0');
     const skillDir = path.join(codexHome, 'skills', 'paper-pilot');
     const configPath = path.join(codexHome, 'config.toml');
     const otherConfig = '[mcp_servers.unrelated]\ncommand = "unrelated-server"\n';
@@ -125,7 +125,7 @@ test('Codex marketplace installs twice and removes cleanly from a temporary home
     const { installed } = JSON.parse(runCli('plugin', 'list', '--marketplace', 'paperpilot-local', '--json'));
     const plugins = installed.filter((entry) => entry.pluginId === PLUGIN_ID);
     assert.equal(plugins.length, 1);
-    assert.equal(plugins[0].version, '0.1.1');
+    assert.equal(plugins[0].version, '0.2.0');
     assert.equal(plugins[0].enabled, true);
     const manifest = JSON.parse(fs.readFileSync(path.join(cacheDir, '.mcp.json'), 'utf8'));
     const bundled = manifest.mcpServers['paper-pilot'];
